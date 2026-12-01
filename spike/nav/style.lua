@@ -1,4 +1,5 @@
--- Route themes shared by the world map and the minimap.
+-- Route themes shared by the world map and the minimap. Their names are
+-- the THEME_<key> entries of locale.lua.
 local _, ns = ...
 
 local MEDIA = "Interface\\AddOns\\EZpex\\media\\"
@@ -7,12 +8,12 @@ local atan2 = math.atan2 or math.atan -- WoW runs Lua 5.1; tests may run 5.4
 
 local TURQ, DARK, GOLD = {.36, .93, 1, 1}, {.04, .19, .23, 1}, {1, .80, .30}
 local THEMES = {
-    {key = "lisere", name = "Liseré"},
-    {key = "ariane", name = "Fil d'Ariane"},
-    {key = "neon", name = "Néon"},
-    {key = "tresor", name = "Carte au trésor"},
-    {key = "fleches", name = "Flèches"},
-    {key = "fondu", name = "Fondu"},
+    {key = "lisere"},
+    {key = "ariane"},
+    {key = "neon"},
+    {key = "tresor"},
+    {key = "fleches"},
+    {key = "fondu"},
 }
 local byKey = {}
 for i, theme in ipairs(THEMES) do theme.index, byKey[theme.key] = i, theme end

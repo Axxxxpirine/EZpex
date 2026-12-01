@@ -43,6 +43,8 @@ ns.UpdateTracker = function(model) state.hud=model end
 ns.InitMinimapButton = function() end
 ns.UpdateMinimap = function() end
 ns.ToggleOptions = function() state.settings=true end
+GetLocale = function() return "frFR" end
+assert(loadfile("spike/nav/locale.lua"))("EZpex",ns)
 assert(loadfile("spike/nav/navigation.lua"))("EZpex",ns)
 assert(loadfile("spike/nav/client.lua"))("EZpex",ns)
 scripts.OnEvent(nil,"PLAYER_ENTERING_WORLD")

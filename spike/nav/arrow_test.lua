@@ -21,6 +21,8 @@ GameTooltip = widget()
 CreateFrame = function() local f = widget(); made.frame = f; return f end
 GetPlayerFacing = function() return facing end
 local ns = {Options = function() return options end, SetArrow = function(on) hidden = not on end}
+GetLocale = function() return "frFR" end
+assert(loadfile("spike/nav/locale.lua"))("EZpex", ns)
 assert(loadfile("spike/nav/arrow.lua"))("EZpex", ns)
 local function near(a, b) return math.abs(a - b) < 1e-6 end
 

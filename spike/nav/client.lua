@@ -130,6 +130,7 @@ local dirty, planAge, travelAge, drawAge = true, 0, 0, 0
 local retry = false
 local searching, replacingDeviation, offPathAge = false, false, 0
 
+local L = ns.L
 local function notice(message) print("|cffffce75EZpex|r — " .. message) end
 local function squared(a,b)
     if not a or not b or a.map ~= b.map then return math.huge end
@@ -139,20 +140,20 @@ local function samePoint(a,b)
     return a==b or (a and b and a.map==b.map and a.x==b.x and a.y==b.y and a.z==b.z)
 end
 local failures = {
-    ["different-map"]="Changement de continent nécessaire.",
-    ["no-position"]="Position du personnage indisponible.",
-    ["nodata"]="Carte de marche indisponible.",
-    ["outside"]="Point hors de la carte de marche.",
-    ["offmesh"]="Point hors du terrain praticable.",
-    ["unreachable"]="Aucun chemin à pied trouvé.",
+    ["different-map"]=L.ERR_DIFFERENT_MAP,
+    ["no-position"]=L.ERR_NO_POSITION,
+    ["nodata"]=L.ERR_NODATA,
+    ["outside"]=L.ERR_OUTSIDE,
+    ["offmesh"]=L.ERR_OFFMESH,
+    ["unreachable"]=L.ERR_UNREACHABLE,
 }
 local function updateTracker()
     local text = routeError or travelText or (not manual and current and current.detail)
     local nextTitle = not manual and following and following.title or nil
     if manual and current then nextTitle=current.title end
     ns.UpdateTracker({
-        mode=manual and "GPS" or db.mode,
-        title=manual and "Rejoindre le point marqué" or (current and current.title) or emptyMessage or "Aucune quête dans le journal",
+        mode=manual and L.MODE_GPS or (db.mode=="Guide" and L.MODE_GUIDE or L.MODE_FREE),
+        title=manual and L.GO_MARKED or (current and current.title) or emptyMessage or L.NO_QUEST_LOG,
         detail=text, nextTitle=nextTitle, note=not manual and current and current.note or nil,
     })
 end
@@ -167,11 +168,11 @@ local function onRoute(points, reason)
     routeError=nil
     retry=false
     if not points and reason~="no-destination" then
-        routeError=failures[reason] or "Aucun chemin à pied trouvé."
+        routeError=failures[reason] or L.ERR_UNREACHABLE
         retry=true
     elseif points and manual and manual.announce then
         manual.announce=nil
-        notice("Détour tracé. Clique sur « Reprendre les quêtes » dans le suivi pour revenir.")
+        notice(L.DETOUR)
     end
     updateTracker()
     drawMap()
@@ -191,7 +192,7 @@ local function refreshTravel(force)
     local leg, instruction
     if goal and pos then leg,instruction=ns.TravelLeg(pos,goal,db.hearth,db.travel) end
     travelText=instruction
-    if goal and not pos then travelText="Position du personnage indisponible." end
+    if goal and not pos then travelText=L.ERR_NO_POSITION end
     if goal and not pos and key==activeKey then updateTracker(); return end
     local changed=key~=activeKey or not samePoint(leg,walkTarget)
         or (leg and pos and lastAttempt and lastAttempt.map~=pos.map)
@@ -349,7 +350,7 @@ driver:SetScript("OnUpdate",function(_,dt)
     if walk and walk.visible and walk.offPath then offPathAge=offPathAge+dt else offPathAge=0 end
     ns.UpdateMinimap(walk, manual ~= nil)
     if ns.UpdateArrow then
-        ns.UpdateArrow(db.arrow and walk or nil, manual and "Point marqué" or (current and current.title), dt)
+        ns.UpdateArrow(db.arrow and walk or nil, manual and L.MARKED or (current and current.title), dt)
     end
     planAge,travelAge,drawAge=planAge+dt,travelAge+dt,drawAge+dt
     if drawAge<0.25 then return end
@@ -377,12 +378,13 @@ SLASH_EZPEX2="/eznav"
 local function command(input)
     if not db then return end
     local cmd=(input or ""):lower():match("^%s*(.-)%s*$")
-    if cmd=="libre" then ns.ChangeMode("Libre")
+    -- French and English words work on every client.
+    if cmd=="libre" or cmd=="free" then ns.ChangeMode("Libre")
     elseif cmd=="guide" then ns.ChangeMode("Guide")
-    elseif cmd=="reprendre" then ns.ResumeQuests()
-    elseif cmd=="suivant" then ns.MoveGuide(1)
-    elseif cmd=="precedent" or cmd=="précédent" then ns.MoveGuide(-1)
-    elseif cmd=="fleche" or cmd=="flèche" then ns.SetArrow(not db.arrow)
+    elseif cmd=="reprendre" or cmd=="resume" then ns.ResumeQuests()
+    elseif cmd=="suivant" or cmd=="next" then ns.MoveGuide(1)
+    elseif cmd=="precedent" or cmd=="précédent" or cmd=="previous" or cmd=="prev" then ns.MoveGuide(-1)
+    elseif cmd=="fleche" or cmd=="flèche" or cmd=="arrow" then ns.SetArrow(not db.arrow)
     else ns.ToggleOptions() end
 end
 SlashCmdList.EZPEX=command

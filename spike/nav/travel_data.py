@@ -4,6 +4,8 @@ from pathlib import Path
 import re
 import shutil
 
+from locales import TRANSLATED
+
 
 def before(source, marker):
     if source.count(marker) != 1:
@@ -28,13 +30,20 @@ def build_travel(addons, target):
     before(pure, defaults)
     pure = private_namespace(pure.replace(defaults, ""))
     notice = "-- Bundled and adapted by EZpex from Polestar (GPL v3). See LICENSE-Polestar.txt.\n"
-    # Limit the French strings to captions the standalone planner actually formats.
-    interface = (addons / "Polestar_frFR" / "Interface.lua").read_text()
+    # Limit the translations to captions the standalone planner actually formats.
+    # Its tables of captions are built at load, so the client's language is
+    # applied before the planner's code runs. English captions are the keys.
     keys = set(re.findall(r'L\[("(?:[^"\\]|\\.)*")\]', pure))
-    translations = [line for line in interface.splitlines() if
-                    (key := re.match(r'^L\[("(?:[^"\\]|\\.)*")\] = ', line)) and key[1] in keys]
-    locale = ("-- French captions from Polestar_frFR by Yendi and the Polestar authors, GPL v3.\n"
-              "local L = select(2, ...).JourneyPlanner.L\n" + "\n".join(translations) + "\n")
+    tables = []
+    for code in TRANSLATED:
+        interface = (addons / f"Polestar_{code}" / "Interface.lua").read_text(encoding="utf-8")
+        rows = ["\t[" + match[1] + "] = " + match[2] + "," for line in interface.splitlines()
+                if (match := re.match(r'^L\[("(?:[^"\\]|\\.)*")\] = (".*")$', line)) and match[1] in keys]
+        tables.append(f"{code} = {{\n" + "\n".join(rows) + "\n},")
+    locale = ("-- Captions from the Polestar_<locale> packs by their translators and the Polestar authors, GPL v3.\n"
+              "local L = select(2, ...).JourneyPlanner.L\n"
+              "local captions = ({\n" + "\n".join(tables) + "\n})[GetLocale and GetLocale() or \"enUS\"]\n"
+              "for key, text in pairs(captions or {}) do L[key] = text end\n")
     (target / "TravelPlanner.lua").write_text(notice + locale + pure)
     data = private_namespace((upstream / "Nav" / "TravelData.lua").read_text())
     (target / "TravelNetwork.lua").write_text(notice + data)

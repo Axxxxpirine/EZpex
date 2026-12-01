@@ -14,6 +14,15 @@ EZpex affiche l'objectif en cours sous la minicarte et calcule le **chemin prati
 - **Pierre de foyer** : un réglage permet de l'inclure ou non dans le calcul des trajets.
 - Le suivi a un fond transparent et se déplace en glissant son titre. Une bulle sur la minicarte ouvre les réglages. Tous les réglages sont mémorisés par personnage.
 
+## Langues
+
+EZpex suit automatiquement la langue du client de jeu. Il gère 10 langues : anglais (langue de base, aussi pour les clients britanniques), allemand, espagnol d'Espagne, espagnol d'Amérique latine, français, coréen, portugais du Brésil, russe, chinois simplifié et chinois traditionnel. Les autres langues retombent sur l'anglais.
+
+- L'interface d'EZpex (réglages, suivi, flèche, messages) est traduite dans `spike/nav/locale.lua`.
+- Les noms des quêtes, PNJ, objets et lieux, le texte des guides et les indications de voyage viennent des traductions de Polestar.
+- Chaque langue a un paquet de noms `EZpex_Lang_<langue>`, chargé à la connexion, et un paquet de guides `EZpex_Guides_<langue>`, chargé seulement en mode Guide. Seuls les paquets de la langue du client sont chargés, et on peut supprimer les dossiers des autres langues.
+- Quelques textes de guides russes de Polestar contenaient des caractères que la police russe du jeu n'affiche pas. L'assemblage les remplace ou reprend le texte anglais.
+
 ## Commandes
 
 | Commande | Effet |
@@ -23,6 +32,8 @@ EZpex affiche l'objectif en cours sous la minicarte et calcule le **chemin prati
 | `/ezpex suivant`, `/ezpex précédent` | Avance ou recule d'une étape du guide |
 | `/ezpex reprendre` | Abandonne le point GPS et reprend les quêtes |
 | `/ezpex flèche` | Affiche ou masque la flèche de direction |
+
+Les mots anglais fonctionnent aussi, quelle que soit la langue du client : `free`, `guide`, `next`, `previous`, `resume`, `arrow`.
 
 ## Assemblage et installation
 
@@ -38,7 +49,7 @@ python3 spike/nav/package.py /chemin/vers/build
 python3 spike/nav/package.py /chemin/vers/build --addons "/chemin/vers/AddOns"
 ```
 
-Le dossier produit contient `EZpex`, `EZpex_Guides`, `EZpex_Nav_EK` et `EZpex_Nav_Kalimdor`. Copie-les dans `/Applications/World of Warcraft/_forever_/Interface/AddOns`. Les modules EZpex sont autonomes en jeu.
+Le dossier produit contient `EZpex`, `EZpex_Nav_EK`, `EZpex_Nav_Kalimdor`, les dix paquets `EZpex_Guides_<langue>` et les neuf paquets `EZpex_Lang_<langue>`. Copie-les dans `/Applications/World of Warcraft/_forever_/Interface/AddOns`. Les modules EZpex sont autonomes en jeu. Si un ancien dossier `EZpex_Guides` existe encore, supprime-le : il est remplacé par les paquets par langue.
 
 Après l'ajout de nouveaux fichiers, en particulier les textures de `media/`, relance complètement le jeu : `/reload` ne charge pas les nouveaux fichiers.
 
@@ -49,6 +60,7 @@ Les tests tournent hors du jeu, avec des doublures de l'API WoW. Lance-les depui
 ```sh
 # Modules isolés
 lua spike/nav/style_test.lua
+lua spike/nav/locale_test.lua
 lua spike/nav/arrow_test.lua
 lua spike/nav/minimap_test.lua
 lua spike/nav/client_test.lua
@@ -60,6 +72,11 @@ lua spike/nav/installed_test.lua /chemin/vers/build
 lua spike/nav/journal_test.lua /chemin/vers/build/EZpex
 lua spike/nav/guide_test.lua /chemin/vers/build
 lua spike/nav/test_travel.lua /chemin/vers/build/EZpex
+
+lua spike/nav/language_test.lua /chemin/vers/build
+
+# Caractères affichables par les polices du jeu de chaque langue (sinon un carré apparaît)
+lua spike/nav/glyph_test.lua /chemin/vers/build
 ```
 
 ## Organisation
@@ -75,6 +92,8 @@ lua spike/nav/test_travel.lua /chemin/vers/build/EZpex
 | `spike/nav/minimap.lua` | Tracé sur la minicarte |
 | `spike/nav/style.lua` | Les six styles de tracé et les marques de destination |
 | `spike/nav/arrow.lua` | Flèche de direction et distance restante |
+| `spike/nav/locale.lua` | Textes de l'interface dans les 10 langues |
+| `spike/nav/locales.py` | Liste des langues assemblées et descriptions de l'addon par langue |
 | `spike/nav/media_data.py` | Génère les textures TGA à l'assemblage |
 | `spike/nav/package.py` | Assemble les addons depuis Polestar |
 | `.superpowers/brainstorm/` | Maquettes : suivi et GPS, planche des styles de tracé |

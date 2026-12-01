@@ -14,7 +14,7 @@ def records(path):
             yield int(ident), data.split(";")
 
 
-def french_names(folder):
+def localized_names(folder):
     result = {}
     source = folder / "Names.lua"
     if source.exists():
@@ -43,15 +43,14 @@ def literal(value):
 
 
 def build_journal_data(addons, target):
+    """Write journal-data.lua with English names; return the ids of each kind."""
     src = Path(addons) / "Polestar_QuestDB"
-    fr = Path(addons) / "Polestar_frFR"
     frame_text = (src / "MapFrames.lua").read_text()
     if not re.search(r'\bschema=2\b', frame_text):
         raise ValueError("Unsupported Polestar quest database schema")
-    translated = french_names(fr)
 
     def name(kind, ident, text):
-        return translated.get((kind, ident)) or unquote(text.removeprefix("'"))
+        return unquote(text.removeprefix("'"))
 
     frames = {}
     for ident, raw in re.findall(r'\[(\d+)\]\s*=\s*\{([^}]+)\}', frame_text):
@@ -121,8 +120,7 @@ def build_journal_data(addons, target):
     target = Path(target)
     with (target / "journal-data.lua").open("w", encoding="utf-8") as output:
         output.write("-- Quest facts adapted from Polestar. Source notices: Journal-QuestDB-LICENSE.txt.\n")
-        if (fr / "Names.lua").exists():
-            output.write("-- French names: Journal-frFR-LICENSE.txt and Journal-frFR-CREDITS.md.\n")
+        output.write("-- English names; EZpex_Lang_<locale> replaces them in the client's language.\n")
         output.write("local _, ns = ...\nlocal db = {}\nns.JournalDB = db\n")
         for key, table in (("frames", frames), ("liveFrames", live_frames), ("entities", entities), ("items", items), ("quests", quests)):
             output.write(f"db.{key} = {{\n")
@@ -130,6 +128,36 @@ def build_journal_data(addons, target):
                 output.write(f"[{ident}]={literal(value)},\n")
             output.write("}\n")
     shutil.copyfile(src / "LICENSE-DATA.txt", target / "Journal-QuestDB-LICENSE.txt")
-    if (fr / "Names.lua").exists():
-        shutil.copyfile(fr / "LICENSE-DATA.txt", target / "Journal-frFR-LICENSE.txt")
-        shutil.copyfile(fr / "CREDITS.md", target / "Journal-frFR-CREDITS.md")
+    return {
+        "quest": set(quests),
+        "npc": {i for i in entities if i > 0},
+        "object": {-i for i in entities if i < 0},
+        "item": set(items),
+    }
+
+
+def build_lang_names(addons, stage, code, ids, interface):
+    """One small on-demand pack per language with the journal's names."""
+    source = Path(addons) / f"Polestar_{code}"
+    translated = localized_names(source)
+    name = f"EZpex_Lang_{code}"
+    target = Path(stage) / name
+    target.mkdir()
+    with (target / "Names.lua").open("w", encoding="utf-8") as output:
+        output.write(f"-- Names in {code} from Polestar_{code}. Source notices: LICENSE-{code}.txt, CREDITS-{code}.md.\n")
+        output.write("EZpexLangNames = {\n")
+        for kind in ("quest", "npc", "object", "item"):
+            output.write(f"{kind} = {{\n")
+            for ident in sorted(ids[kind]):
+                text = translated.get((kind, ident))
+                if text:
+                    output.write(f"[{ident}]={literal(text)},\n")
+            output.write("},\n")
+        output.write("}\n")
+    (target / f"{name}.toc").write_text("\n".join([
+        interface, f"## Title: EZpex — {code}", "## X-License: GPL-3.0-only",
+        "## LoadOnDemand: 1", "## Dependencies: EZpex", "Names.lua", "",
+    ]), encoding="utf-8")
+    shutil.copyfile(source / "LICENSE-DATA.txt", target / f"LICENSE-{code}.txt")
+    shutil.copyfile(source / "CREDITS.md", target / f"CREDITS-{code}.md")
+    return name

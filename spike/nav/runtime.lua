@@ -61,13 +61,15 @@ local function codecs()
     end
 end
 
-return function(root)
+return function(root, locale)
     local encoding, close = codecs()
     local env = setmetatable({
         Enum = { CompressionMethod = { Zlib = 1 } },
         C_EncodingUtil = encoding,
         unpack = table.unpack,
         GetTime = os.clock,
+        -- The offline scenarios check French captions; a test may override it.
+        GetLocale = function() return locale or "frFR" end,
     }, { __index = _G })
     env._G = env
 

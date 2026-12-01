@@ -1,5 +1,6 @@
 -- EZpex's read-only consumer of the offline Forever leveling guides.
 local _, ns = ...
+local L = ns.L
 local empty, byID, activeGuide, rows, labels = {}, nil, nil, nil, nil
 local journalSeen = false
 local function public(value)
@@ -17,7 +18,10 @@ end
 
 local function loadGuides()
     if byID then return true end
-    if not EZpexGuideData then read(C_AddOns and C_AddOns.LoadAddOn or LoadAddOn, "EZpex_Guides") end
+    -- One pack per language; English stands in if the client's pack is absent.
+    local load = C_AddOns and C_AddOns.LoadAddOn or LoadAddOn
+    if not EZpexGuideData then read(load, "EZpex_Guides_" .. ns.Locale) end
+    if not EZpexGuideData then read(load, "EZpex_Guides_enUS") end
     if not EZpexGuideData then return end
     byID = {}
     for _, g in ipairs(EZpexGuideData) do byID[g.id] = g end
@@ -81,6 +85,9 @@ local function recommended(c)
     return best
 end
 
+-- The game fonts lack symbols such as ✓: draw the mark with a game texture.
+local CHECK = "  |TInterface\\Buttons\\UI-CheckBox-Check:16:16|t"
+
 function ns.GuideList(player, saved)
     local result, c = {}, context(player,saved)
     if not c or not loadGuides() then return result end
@@ -88,7 +95,7 @@ function ns.GuideList(player, saved)
     for _, g in ipairs(EZpexGuideData) do
         if supports(g,c) then
             local lo, hi = levels(g,c)
-            result[#result+1] = { id=g.id, title=("%d–%d  %s%s"):format(lo, hi, localText(g.title), g == selected and " ✓" or ""), minLevel=lo, maxLevel=hi,
+            result[#result+1] = { id=g.id, title=("%d–%d  %s%s"):format(lo, hi, localText(g.title), g == selected and CHECK or ""), minLevel=lo, maxLevel=hi,
                 selected=g == selected }
         end
     end
@@ -315,11 +322,11 @@ local function seek(i,c,latched,pendingPickup)
     return i
 end
 
-local verbs = {accept="Accepter",turnin="Rendre",kill="Tuer",collect="Ramasser",use="Utiliser",
-    complete="Terminer",talk="Parler à",interact="Interagir avec",abandon="Abandonner",
-    enter="Entrer dans",fly="Prendre un vol vers",getfp="Découvrir le point de vol",sethome="Lier la pierre de foyer",
-    train="S’entraîner",vendor="Voir le marchand",cast="Lancer",equip="Équiper",buy="Acheter",
-    auction="Acheter à l’hôtel des ventes",die="Rejoindre le cimetière",["goto"]="Rejoindre"}
+-- Each action has a G_<type> template in locale.lua, with %s for its subject.
+local function action(kind, subject)
+    if ns.LocaleTables.enUS["G_" .. kind] then return ns.Fill(L["G_" .. kind], subject) end
+    return kind .. (subject and (" " .. subject) or "")
+end
 local function describe(g,i,c)
     local r = rows[i]
     local o = r.goal
@@ -328,10 +335,10 @@ local function describe(g,i,c)
     if o.t == "accept" or o.t == "turnin" or o.t == "complete" or o.t == "abandon" then subject = o.questName end
     if o.t == "train" or o.t == "vendor" then subject = npc or subject end
     if o.t == "level" then
-        title = "Atteindre le niveau "..o.level
+        title = L.LEVEL:format(o.level)
         if o.frac then title = title .. (" + %d %%"):format(math.floor(100*o.frac+0.5)) end
     elseif o.t == "note" or o.t == "task" then title = r.step.title or subject
-    else title = (verbs[o.t] or o.t) .. (subject and (" " .. subject) or "") end
+    else title = action(o.t, subject) end
     if npc and npc ~= subject then detail[#detail+1] = npc end
     local objective = o.quest and o.oi and quest(o.quest,c).objects[o.oi]
     if objective and (objective.numRequired or 0) > 0 then
@@ -342,7 +349,7 @@ local function describe(g,i,c)
         detail[1] = o.t == "note" and subject or (o.questName ~= subject and o.questName or r.step.title)
         if detail[1] == title then detail[1] = nil end
     end
-    if o.optional then detail[#detail+1] = "Facultatif" end
+    if o.optional then detail[#detail+1] = L.OPTIONAL end
     return {key=g.id.."/"..r.s.."/"..r.i, title=localText(title), detail=localText(table.concat(detail," · ")),
         point=p, note=localText(r.step.note), questID=o.quest, kind=o.t}
 end
@@ -407,10 +414,10 @@ end
 
 function ns.GuidePlan(player,saved)
     local c = context(player,saved)
-    if not c then return {}, "En attente du personnage." end
-    if not loadGuides() then return {}, "Données des guides EZpex indisponibles." end
+    if not c then return {}, L.WAITING end
+    if not loadGuides() then return {}, L.GUIDES_MISSING end
     local g,s = current(c)
-    if not g then return {}, "Aucun guide pour ce personnage." end
+    if not g then return {}, L.NO_GUIDE end
     local visited = {}
     while g and not visited[g.id] do
         visited[g.id] = true
@@ -441,7 +448,7 @@ function ns.GuidePlan(player,saved)
             s.previous = old
         else break end
     end
-    return {}, "Guide de progression terminé."
+    return {}, L.GUIDE_DONE
 end
 
 function ns.GuideMove(player,saved,delta)

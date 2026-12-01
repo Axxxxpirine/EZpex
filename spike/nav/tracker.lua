@@ -1,5 +1,6 @@
 -- Compact tracker and controls for the two quest modes.
 local _, ns = ...
+local L = ns.L
 local tracker, subtitle, title, detail, following, currentNote
 local header, resumeButton, minimapButton
 local panel, modeFree, modeGuide, gapText, hearth, arrowCheck, themeText, guideText, guideRows, picker
@@ -70,8 +71,8 @@ function ns.UpdateTracker(model)
             GameTooltip:SetOwner(self, "ANCHOR_LEFT")
             GameTooltip:SetText("EZpex")
             if currentNote and currentNote~="" then GameTooltip:AddLine(currentNote,1,1,1,true) end
-            GameTooltip:AddLine("Cliquer pour ouvrir les réglages",.85,.77,.55)
-            GameTooltip:AddLine("Glisser pour déplacer le suivi",.85,.77,.55)
+            GameTooltip:AddLine(L.TIP_OPEN,.85,.77,.55)
+            GameTooltip:AddLine(L.TIP_DRAG_TRACKER,.85,.77,.55)
             GameTooltip:Show()
         end)
         header:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -80,7 +81,7 @@ function ns.UpdateTracker(model)
         resumeButton = CreateFrame("Button", "EZpexResumeButton", tracker, "UIPanelButtonTemplate")
         resumeButton:SetSize(126, 19)
         resumeButton:SetPoint("TOPRIGHT", tracker, "TOPRIGHT", 0, 1)
-        resumeButton:SetText("Reprendre les quêtes")
+        resumeButton:SetText(L.RESUME)
         resumeButton:SetScript("OnClick", ns.ResumeQuests)
         title = label(tracker, "GameFontHighlight", 210)
         title:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -3)
@@ -91,7 +92,7 @@ function ns.UpdateTracker(model)
         following:SetTextColor(0.82, 0.80, 0.72)
     end
     currentNote=model.note
-    local showResume = model.mode == "GPS"
+    local showResume = model.mode == L.MODE_GPS
     header:SetWidth(showResume and 84 or 130)
     resumeButton:SetShown(showResume)
     subtitle:SetText("EZpex · " .. model.mode)
@@ -100,7 +101,7 @@ function ns.UpdateTracker(model)
     following:ClearAllPoints()
     local hasDetail = model.detail and model.detail ~= ""
     following:SetPoint("TOPLEFT", hasDetail and detail or title, "BOTTOMLEFT", 0, -4)
-    following:SetText(model.nextTitle and ("Puis · " .. model.nextTitle) or "")
+    following:SetText(model.nextTitle and L.THEN:format(model.nextTitle) or "")
 end
 
 local function drawList()
@@ -122,15 +123,22 @@ end
 function ns.RefreshOptions()
     if not panel or not panel:IsShown() then return end
     local db = ns.Options()
-    modeFree:SetEnabled(db.mode ~= "Libre")
-    modeGuide:SetEnabled(db.mode ~= "Guide")
+    -- The active mode stays lit in white; the other one keeps the usual gold.
+    for item, mode in pairs({[modeFree] = "Libre", [modeGuide] = "Guide"}) do
+        if db.mode == mode then
+            item:LockHighlight()
+            item:SetNormalFontObject(GameFontHighlight)
+        else
+            item:UnlockHighlight()
+            item:SetNormalFontObject(GameFontNormal)
+        end
+    end
     previousStep:SetEnabled(db.mode == "Guide")
     nextStep:SetEnabled(db.mode == "Guide")
-    gapText:SetText("Écart de niveau en mode libre     +" .. db.gap)
+    gapText:SetText(L.GAP:format(db.gap))
     hearth:SetChecked(db.hearth)
     arrowCheck:SetChecked(db.arrow)
-    if ns.RouteStyle then themeText:SetText("Style du tracé     " .. ns.RouteStyle.current.name) end
-    guideText:SetText(db.mode == "Guide" and "Choisir un guide…" or "Passer en mode Guide…")
+    if ns.RouteStyle then themeText:SetText(L.THEME:format(L["THEME_" .. ns.RouteStyle.current.key])) end
 end
 
 local function makePanel()
@@ -146,18 +154,18 @@ local function makePanel()
         heading:SetText("EZpex")
     end
     UISpecialFrames[#UISpecialFrames+1] = "EZpexOptionsFrame"
-    modeFree = button(panel,"Libre",145,22,-39,function() ns.ChangeMode("Libre") end)
-    modeGuide = button(panel,"Guide",145,183,-39,function() ns.ChangeMode("Guide") end)
+    modeFree = button(panel,L.MODE_FREE,145,22,-39,function() ns.ChangeMode("Libre") end)
+    modeGuide = button(panel,L.MODE_GUIDE,145,183,-39,function() ns.ChangeMode("Guide") end)
     gapText=label(panel,"GameFontHighlight",224)
     gapText:SetPoint("TOPLEFT",24,-78)
-    button(panel,"−",31,256,-72,function() ns.ChangeGap(-1) end)
+    button(panel,"-",31,256,-72,function() ns.ChangeGap(-1) end)
     button(panel,"+",31,295,-72,function() ns.ChangeGap(1) end)
     hearth=CreateFrame("CheckButton",nil,panel,"UICheckButtonTemplate")
     hearth:SetSize(24,24)
     hearth:SetPoint("TOPLEFT",21,-106)
     local hearthLabel=label(hearth,"GameFontHighlight",248)
     hearthLabel:SetPoint("LEFT",hearth,"RIGHT",4,0)
-    hearthLabel:SetText("Proposer la pierre de foyer")
+    hearthLabel:SetText(L.HEARTH)
     hearth:SetHitRectInsets(0,-212,0,0)
     hearth:SetScript("OnClick",function() ns.SetHearth(hearth:GetChecked() and true or false) end)
     arrowCheck=CreateFrame("CheckButton",nil,panel,"UICheckButtonTemplate")
@@ -165,15 +173,15 @@ local function makePanel()
     arrowCheck:SetPoint("TOPLEFT",21,-132)
     local arrowLabel=label(arrowCheck,"GameFontHighlight",248)
     arrowLabel:SetPoint("LEFT",arrowCheck,"RIGHT",4,0)
-    arrowLabel:SetText("Afficher la flèche de direction")
+    arrowLabel:SetText(L.ARROW_OPTION)
     arrowCheck:SetHitRectInsets(0,-212,0,0)
     arrowCheck:SetScript("OnClick",function() ns.SetArrow(arrowCheck:GetChecked() and true or false) end)
     themeText=label(panel,"GameFontHighlight",224)
     themeText:SetPoint("TOPLEFT",24,-173)
     button(panel,"<",31,256,-167,function() ns.ChangeRouteTheme(-1) end)
     button(panel,">",31,295,-167,function() ns.ChangeRouteTheme(1) end)
-    guideText=button(panel,"Choisir un guide…",307,22,-207,function()
-        if ns.Options().mode~="Guide" then ns.ChangeMode("Guide") end
+    -- Opening the list keeps the current mode; picking a chapter switches to Guide.
+    guideText=button(panel,L.CHOOSE_CHAPTER,307,22,-207,function()
         if picker:IsShown() then picker:Hide(); return end
         list = ns.ListGuides() or {}
         offset=1
@@ -183,8 +191,8 @@ local function makePanel()
         drawList()
         picker:Show()
     end)
-    previousStep=button(panel,"Étape précédente",145,22,-245,function() ns.MoveGuide(-1) end)
-    nextStep=button(panel,"Étape suivante",145,183,-245,function() ns.MoveGuide(1) end)
+    previousStep=button(panel,L.PREV_STEP,145,22,-245,function() ns.MoveGuide(-1) end)
+    nextStep=button(panel,L.NEXT_STEP,145,183,-245,function() ns.MoveGuide(1) end)
     picker=CreateFrame("Frame",nil,panel,"BackdropTemplate")
     picker:SetFrameLevel(panel:GetFrameLevel()+12)
     picker:SetAllPoints(panel)
@@ -200,9 +208,9 @@ local function makePanel()
             picker:Hide()
         end)
     end
-    button(picker,"Précédents",93,17,-258,function() scrollBy(-7) end)
-    button(picker,"Suivants",93,118,-258,function() scrollBy(7) end)
-    button(picker,"Fermer",93,231,-258,function() picker:Hide() end)
+    button(picker,L.PAGE_PREV,93,17,-258,function() scrollBy(-7) end)
+    button(picker,L.PAGE_NEXT,93,118,-258,function() scrollBy(7) end)
+    button(picker,L.CLOSE,93,231,-258,function() picker:Hide() end)
     picker:Hide()
     panel:SetScript("OnHide",function() picker:Hide() end)
     panel:Hide()
@@ -275,8 +283,8 @@ function ns.InitMinimapButton()
     item:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:SetText("EZpex")
-        GameTooltip:AddLine("Clic gauche pour ouvrir les réglages", .85, .77, .55)
-        if self:GetParent() == Minimap then GameTooltip:AddLine("Glisser pour déplacer la bulle", .85, .77, .55) end
+        GameTooltip:AddLine(L.TIP_BUTTON_CLICK, .85, .77, .55)
+        if self:GetParent() == Minimap then GameTooltip:AddLine(L.TIP_BUTTON_DRAG, .85, .77, .55) end
         GameTooltip:Show()
     end)
     item:SetScript("OnLeave", function() GameTooltip:Hide() end)

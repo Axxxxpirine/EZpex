@@ -74,7 +74,9 @@ function methods:GetCanvas() return self end
 function methods:GetNormalizedCursorPosition() return .75,.46 end
 local mt={__index=function(_,k)
     if methods[k] then return methods[k] end
-    if k:match("^Set") or k=="EnableMouse" or k=="EnableMouseWheel" or k=="ClearAllPoints" then return function() end end
+    if k:match("^Set") or k:match("Highlight$") or k=="EnableMouse" or k=="EnableMouseWheel" or k=="ClearAllPoints" then
+        return function() end
+    end
 end}
 function object() return setmetatable({shown=true,scripts={},events={}},mt) end
 env.CreateFrame=function(_,name,parent,template)

@@ -75,10 +75,10 @@ local function build()
     end)
     frame:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:SetText("Flèche EZpex")
-        GameTooltip:AddLine("Distance à pied jusqu'à l'arrivée", 1, 1, 1)
-        GameTooltip:AddLine("Glisser pour déplacer la flèche", .85, .77, .55)
-        GameTooltip:AddLine("Clic droit pour la masquer", .85, .77, .55)
+        GameTooltip:SetText(ns.L.ARROW_TITLE)
+        GameTooltip:AddLine(ns.L.ARROW_DISTANCE, 1, 1, 1)
+        GameTooltip:AddLine(ns.L.ARROW_DRAG, .85, .77, .55)
+        GameTooltip:AddLine(ns.L.ARROW_HIDE, .85, .77, .55)
         GameTooltip:Show()
     end)
     frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -94,12 +94,6 @@ local function build()
     caption:SetWidth(180)
     caption:SetWordWrap(false)
     caption:SetTextColor(.95, .89, .74)
-end
-
-local function metres(yards)
-    local n = math.floor(yards + .5)
-    if n >= 1000 then return ("%d %03d m"):format(math.floor(n / 1000), n % 1000) end
-    return n .. " m"
 end
 
 -- Called on every frame; walk is nil while the arrow is switched off.
@@ -119,10 +113,10 @@ function ns.UpdateArrow(walk, label, dt)
     caption:SetText(label or "")
     if remaining < ARRIVED then
         arrow:Hide()
-        distance:SetText("Arrivé")
+        distance:SetText(ns.L.ARRIVED)
         return
     end
-    distance:SetText(metres(remaining))
+    distance:SetText(ns.FormatDistance(remaining))
     local facing = GetPlayerFacing and public(GetPlayerFacing())
     local head = walk.head
     if not facing or (aimX == head.x and aimY == head.y) then

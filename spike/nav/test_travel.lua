@@ -21,7 +21,8 @@ C_TaxiMap = { GetAllTaxiNodes = function() return {
     { nodeID = 4, state = 2, name = "Colline des Sentinelles" },
 } end }
 local ns = {}
-for _, file in ipairs({"travel.lua", "TravelPlanner.lua", "TravelNetwork.lua"}) do
+GetLocale = function() return "frFR" end
+for _, file in ipairs({"locale.lua", "travel.lua", "TravelPlanner.lua", "TravelNetwork.lua"}) do
     local loader = loadfile(root .. "/" .. file)
     if loader then loader("EZpex", ns) end
 end

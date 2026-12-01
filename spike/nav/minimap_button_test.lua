@@ -41,7 +41,8 @@ local function session(saved)
         return widget
     end
     local ns={JournalPlan=function() return {} end}
-    for _,file in ipairs({"navigation.lua","tracker.lua","minimap.lua","client.lua"}) do
+    env.GetLocale=function() return "frFR" end
+    for _,file in ipairs({"locale.lua","navigation.lua","tracker.lua","minimap.lua","client.lua"}) do
         assert(loadfile(source.."/"..file,"t",env))("EZpex",ns)
     end
     ns.ToggleOptions=function() clicks=clicks+1 end

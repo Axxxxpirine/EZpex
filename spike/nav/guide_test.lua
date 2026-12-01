@@ -1,8 +1,10 @@
 -- Exercise the actual compiled Polestar chapters without a running game.
 -- lua spike/nav/guide_test.lua /path/to/packaged/AddOns
 local root = assert(arg[1])
-local name = "EZpex_Guides"
+local name = "EZpex_Guides_frFR"
 local ns = {}
+GetLocale = function() return "frFR" end
+assert(loadfile("spike/nav/locale.lua"))("EZpex", ns)
 local player = {map=1, x=10310, y=820, z=1325, uiMapID=1438}
 local faction, race, class, level, zone = "Alliance","NightElf","HUNTER",1,1438
 local held, completed, objectives, ready = {}, {}, {}, {}

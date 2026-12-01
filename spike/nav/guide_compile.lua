@@ -1,7 +1,8 @@
 -- Build-time reduction of the local GPL-3.0-only Polestar leveling guides.
 -- Run with desktop Lua. Only data callbacks are exposed to the source chunks.
-local root, output = assert(arg[1]), assert(arg[2])
-local P, names, french, era, live, taxis = {}, {}, {}, {}, {}, {}
+-- lua guide_compile.lua <AddOns> <output folder> [locale, default enUS]
+local root, output, locale = assert(arg[1]), assert(arg[2]), arg[3] or "enUS"
+local P, names, texts, era, live, taxis = {}, {}, {}, {}, {}, {}
 local env = { Polestar = P }
 local function source(path, ...)
     return assert(loadfile(root .. "/" .. path, "t", env))(...)
@@ -12,11 +13,14 @@ P.Names = { AddChunk = function(_, kind, _, _, chunk)
         names[kind .. ":" .. id] = text:gsub("%%(%x%x)", function(h) return string.char(tonumber(h,16)) end)
     end
 end }
-P.RegisterGuideTexts = function(_, _, texts) french = texts.guides end
+P.RegisterGuideTexts = function(_, _, registered) texts = registered.guides end
 P.RegisterMapFrames = function(frames) era = frames.era end
 P.RetireGuides = function() end
-source("Polestar_frFR/Names.lua")
-source("Polestar_frFR/Texts.lua")
+-- English is the guides' own language; others take Polestar's translations.
+if locale ~= "enUS" then
+    source("Polestar_" .. locale .. "/Names.lua")
+    source("Polestar_" .. locale .. "/Texts.lua")
+end
 source("Polestar_Guides/MapFrames.lua")
 source("Polestar/Nav/TravelData.lua", "Polestar", {Nav = {
     RegisterTravelData = function(data)
@@ -56,6 +60,27 @@ local function place(goal)
             y=tonumber(("%.2f"):format(f.left+(f.right-f.left)*goal.x/100)), z=goal.z}
 end
 
+-- Keep each text drawable by the fonts of a client in that language: Latin
+-- clients cover Windows-1252, Russian adds Cyrillic, Korean and Chinese have
+-- full fonts. Polestar's ruRU texts contain a few arrows and stray Chinese.
+local drawable = {}
+for c = 0xA0, 0xFF do drawable[c] = true end
+for _, c in ipairs({0x152, 0x153, 0x160, 0x161, 0x178, 0x17D, 0x17E, 0x192, 0x2C6, 0x2DC, 0x2013, 0x2014,
+    0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2020, 0x2021, 0x2022, 0x2026, 0x2030, 0x2039, 0x203A,
+    0x20AC, 0x2122}) do drawable[c] = true end
+if locale == "ruRU" then
+    for c = 0x400, 0x4FF do drawable[c] = true end
+    drawable[0x2116] = true
+end
+local fullFonts = locale == "koKR" or locale == "zhCN" or locale == "zhTW"
+local function fits(text)
+    if fullFonts then return true end
+    for _, c in utf8.codes(text) do
+        if c > 127 and not drawable[c] then return false end
+    end
+    return true
+end
+
 local guides = {}
 P.RegisterGuide = function(g)
     if g.category == "Leveling" and g.id:match("^forever/") then guides[#guides+1] = g end
@@ -80,7 +105,9 @@ for _, guide in ipairs(guides) do
     end
     local function translate(raw)
         if not raw then return end
-        local s = (french[guide.id] or {})[raw] or raw
+        local s = (texts[guide.id] or {})[raw] or raw
+        if not fullFonts then s = s:gsub("→", "->") end
+        if not fits(s) then s = raw end -- a broken translation: keep the English text
         return (s:gsub("{(%w+):(%d+)}", token))
     end
     local g = pick(guide, "id faction races minLevel maxLevel factionLevels zone next nextChoices")

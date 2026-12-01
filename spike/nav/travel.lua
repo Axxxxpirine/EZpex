@@ -178,11 +178,11 @@ local function step(player, target, journey, now, moving)
                 local label = leg.label
                 if leg.waypoint then
                     local place = mapName(to.uiMapID)
-                    label = place and ("Suivre le passage vers " .. place) or "Suivre le passage indiqué"
+                    label = place and ns.L.PASSAGE_TO:format(place) or ns.L.PASSAGE
                 end
                 local nextStep = steps[journey.index + 1]
                 if nextStep and nextStep.kind ~= "walk" and not leg.waypoint then
-                    label = (label or "Continuer") .. " · " .. nextStep.label
+                    label = (label or ns.L.CONTINUE) .. " · " .. nextStep.label
                 end
                 return to, label, "approach"
             end
@@ -215,15 +215,15 @@ local function step(player, target, journey, now, moving)
         journey.boarded, journey.underway = nil, nil
     end
     if player.map == target.map then return target, nil, "walk" end
-    return nil, "Aucune liaison connue vers cette destination.", "unreachable"
+    return nil, ns.L.NO_LINK, "unreachable"
 end
 
 -- point, caption, state. An action (hearth, fly, boat, etc.) has no walking
 -- point. Call periodically, including while standing still at a dock or inn.
 function ns.TravelLeg(player, target, allowHearth, saved)
     if not position(target) then cached = nil return nil, nil, "no-destination" end
-    if read(UnitOnTaxi, "player") then cached = nil return nil, "Vol en cours", "riding" end
-    if not position(player) then return nil, "Position du personnage indisponible.", "no-position" end
+    if read(UnitOnTaxi, "player") then cached = nil return nil, ns.L.IN_FLIGHT, "riding" end
+    if not position(player) then return nil, ns.L.ERR_NO_POSITION, "no-position" end
     activeSaved = saved
     if close(player, target, 6, 8) then cached = nil return target, nil, "walk" end
     local now = GetTime()
@@ -248,7 +248,7 @@ function ns.TravelLeg(player, target, allowHearth, saved)
     if state == "replan" then
         renew()
         p, label, state = step(player, target, cached, now, type(moving) == "number" and moving > 1)
-        if state == "replan" then return nil, "Accès au transport à vérifier.", "unreachable" end
+        if state == "replan" then return nil, ns.L.CHECK_TRANSPORT, "unreachable" end
     end
     cached.last, cached.sample = player, now
     return p, label, state

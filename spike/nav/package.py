@@ -8,7 +8,8 @@ import shutil
 import tempfile
 from xml.etree import ElementTree
 from guide_data import build_guides
-from journal_data import build_journal_data
+from journal_data import build_journal_data, build_lang_names
+from locales import TRANSLATED, localized_notes
 from media_data import build_media
 from travel_data import build_travel
 
@@ -91,9 +92,8 @@ def build(addons, stage):
         if suffix:
             entries += ["## LoadOnDemand: 1", "## Dependencies: EZpex"]
         else:
-            entries += ["## SavedVariablesPerCharacter: EZpexCharacter",
-                        "## Notes: Suivi de quêtes, guides de progression et trajets pour WoW Forever.",
-                        "## Version: 0.1.0"]
+            entries += ["## SavedVariablesPerCharacter: EZpexCharacter", *localized_notes(),
+                        "## Version: 0.2.0"]
             entries.append("terrain.lua")
         for source in scripts(toc):
             checksum = terrain_files.pop(source, None)
@@ -103,14 +103,19 @@ def build(addons, stage):
             import_lua(source, target / relative, relative)
             entries.append(str(relative).replace("/", "\\"))
         if not suffix:
-            build_journal_data(addons, target)
+            # The interface texts load first: every module below reads them.
+            shutil.copyfile(HERE / "locale.lua", target / "locale.lua")
+            entries.append("locale.lua")
+            ids = build_journal_data(addons, target)
             entries.append("journal-data.lua")
+            for code in TRANSLATED:
+                build_lang_names(addons, stage, code, ids, interface)
             entries.extend(build_travel(addons, target))
             build_media(target)
             for name_local in ("navigation.lua", "journal.lua", "guide.lua", "tracker.lua", "style.lua", "minimap.lua", "arrow.lua", "client.lua"):
                 shutil.copyfile(HERE / name_local, target / name_local)
                 entries.append(name_local)
-        (target / (name + ".toc")).write_text("\n".join(entries) + "\n")
+        (target / (name + ".toc")).write_text("\n".join(entries) + "\n", encoding="utf-8")
     if terrain_files:
         raise ValueError(f"Terrain file omitted by the package TOCs: {next(iter(terrain_files))}")
     build_guides(addons, stage)

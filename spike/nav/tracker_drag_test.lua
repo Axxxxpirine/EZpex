@@ -31,6 +31,8 @@ local function session(db, width, height)
         return frame
     end
     local ns = {Options=function() return db end}
+    env.GetLocale = function() return "frFR" end
+    assert(loadfile("spike/nav/locale.lua", "t", env))("EZpex", ns)
     assert(loadfile(source, "t", env))("EZpex", ns)
     local clicks=0
     ns.ToggleOptions=function() clicks=clicks+1 end

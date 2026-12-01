@@ -1,5 +1,12 @@
 -- lua spike/nav/journal_test.lua <built EZpex directory> [journal.lua to test]
 local ns, pack = {}, assert(arg[1], "built EZpex folder required")
+GetLocale = function() return "frFR" end
+C_AddOns = {LoadAddOn = function(name)
+    assert(name == "EZpex_Lang_frFR", name)
+    assert(loadfile(pack .. "/../EZpex_Lang_frFR/Names.lua"))()
+    return true
+end}
+assert(loadfile("spike/nav/locale.lua"))("EZpex", ns)
 assert(loadfile(pack .. "/journal-data.lua"))("EZpex", ns)
 assert(loadfile(arg[2] or "spike/nav/journal.lua"))("EZpex", ns)
 

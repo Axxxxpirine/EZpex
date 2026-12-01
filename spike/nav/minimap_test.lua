@@ -83,7 +83,8 @@ local ns = {
     UpdateTracker = noop,
     InitMinimapButton = noop,
 }
-for _, file in ipairs({"navigation.lua", "style.lua", "minimap.lua", "client.lua"}) do
+GetLocale = function() return "frFR" end
+for _, file in ipairs({"locale.lua", "navigation.lua", "style.lua", "minimap.lua", "client.lua"}) do
     assert(loadfile(source .. "/" .. file))("EZpex", ns)
 end
 local function tick(seconds)

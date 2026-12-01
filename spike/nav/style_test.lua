@@ -39,7 +39,7 @@ assert(shown("texture", 2, "disc") == 5 and shown("texture", 1, "disc") == 5, "L
 for _, theme in ipairs(ns.RouteStyle.themes) do
     assert(ns.SetRouteTheme(theme.key) == theme.key)
     route(p)
-    assert(shown("line") + shown("texture") > 0, theme.name .. ": nothing drawn")
+    assert(shown("line") + shown("texture") > 0, theme.key .. ": nothing drawn")
 end
 ns.SetRouteTheme("fleches"); route(p)
 assert(shown("texture", nil, "chevron") >= 6, "Flèches: chevrons along the route")
