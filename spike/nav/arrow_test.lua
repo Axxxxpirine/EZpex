@@ -1,0 +1,68 @@
+-- Direction arrow: bearing along the route, walking distance, arrival, colour, drag and right-click.
+local made, options, facing, hidden = {}, {}, 0, nil
+local function widget()
+    local w = {shown = true, scripts = {}}
+    function w:Show() self.shown = true end
+    function w:Hide() self.shown = false end
+    function w:SetScript(e, fn) self.scripts[e] = fn end
+    function w:SetText(s) self.text = s end
+    function w:SetRotation(a) self.angle = a end
+    function w:SetVertexColor(r, g, b) self.color = {r, g, b} end
+    function w:SetTexture(f) self.file = f end
+    function w:CreateTexture() local t = widget(); made.texture = t; return t end
+    function w:CreateFontString() local t = widget(); made[#made + 1] = t; return t end
+    function w:GetCenter() return 300, 450 end
+    return setmetatable(w, {__index = function(_, k) if k:match("^%u") then return function() end end end})
+end
+UIParent = widget()
+function UIParent:GetWidth() return 1000 end
+function UIParent:GetHeight() return 600 end
+GameTooltip = widget()
+CreateFrame = function() local f = widget(); made.frame = f; return f end
+GetPlayerFacing = function() return facing end
+local ns = {Options = function() return options end, SetArrow = function(on) hidden = not on end}
+assert(loadfile("spike/nav/arrow.lua"))("EZpex", ns)
+local function near(a, b) return math.abs(a - b) < 1e-6 end
+
+-- Head at the origin. The road goes 30 yards north, then 40 yards west.
+local walk = {visible = true, nextIndex = 2, head = {x = 0, y = 0, map = 0},
+    points = {{x = 0, y = 0, map = 0}, {x = 30, y = 0, map = 0}, {x = 30, y = 40, map = 0}}}
+ns.UpdateArrow(walk, "Rendre la quête", 1/60)
+local frame, arrow = made.frame, made.texture
+local distance, caption = made[1], made[2]
+assert(frame.shown and arrow.shown, "arrow must appear with a visible route")
+assert(distance.text == "70 m" and caption.text == "Rendre la quête", "walking distance along the bends and title")
+assert(near(arrow.angle, 0) and arrow.color[1] < .5, "facing north along the road: straight up, turquoise")
+facing = math.pi / 2 -- turned to face west
+ns.UpdateArrow(walk, "Rendre la quête", 1/60)
+assert(near(arrow.angle, -math.pi / 2), "road ahead is now on the right")
+facing = math.pi
+ns.UpdateArrow(walk, "Rendre la quête", 1/60)
+assert(arrow.color[1] > .9, "facing away warms the arrow to orange")
+
+-- Past the corner, 10 yards before the end: aim west along the second leg.
+facing = 0
+walk.head.x, walk.head.y, walk.nextIndex = 30, 30, 3
+ns.UpdateArrow(walk, nil, .2)
+assert(distance.text == "10 m" and near(arrow.angle, math.pi / 2), "after the bend, point west (left)")
+walk.head.y = 38
+ns.UpdateArrow(walk, nil, .2)
+assert(distance.text == "Arrivé" and not arrow.shown, "arrival replaces the arrow")
+
+-- Long distances keep a thousands separator.
+walk.points[3] = {x = 30, y = 1240, map = 0}
+walk.head.y = 0; walk.head.x = 30
+ns.UpdateArrow(walk, nil, .2)
+assert(distance.text == "1 240 m", "thousands separator: " .. tostring(distance.text))
+
+facing = nil
+ns.UpdateArrow(walk, nil, .2)
+assert(frame.shown and not arrow.shown and distance.text == "1 240 m", "no facing (instances): distance only")
+ns.UpdateArrow(nil)
+assert(not frame.shown, "switching off hides the arrow")
+
+frame.scripts.OnDragStop()
+assert(near(options.arrowPosition.x, .3) and near(options.arrowPosition.y, .75), "drag remembers the position")
+frame.scripts.OnMouseUp(frame, "RightButton")
+assert(hidden, "right-click turns the arrow off")
+print("Arrow: bearing along bends, walking distance, arrival, colour, drag and right-click")

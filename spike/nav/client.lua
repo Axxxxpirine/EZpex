@@ -1,0 +1,388 @@
+-- WoW event adapter, quest tracker and shared walking route.
+local _, ns = ...
+
+local function public(value)
+    if issecretvalue and issecretvalue(value) then return nil end
+    return value
+end
+
+local function read(fn, ...)
+    if not fn then return end
+    local ok, a, b, c, d = pcall(fn, ...)
+    if ok then return public(a), public(b), public(c), public(d) end
+end
+
+local function fraction(v)
+    return type(v) == "number" and v >= 0 and v <= 1
+end
+
+local function mapPoint(mapID, u, v)
+    if not mapID or not fraction(u) or not fraction(v) then return end
+    local map, vec = read(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(u, v))
+    if not map or not vec then return end
+    local x, y = read(vec.GetXY, vec)
+    if x and y then return { map = map, x = x, y = y, uiMapID = mapID } end
+end
+
+local function playerWorldCoordinates()
+    local x, y, z, map = read(UnitPosition, "player")
+    if x and y and map then return x, y, z, map end
+    local mapID = read(C_Map.GetBestMapForUnit, "player")
+    if not mapID then return end
+    local pos = read(C_Map.GetPlayerMapPosition, mapID, "player")
+    local point = pos and mapPoint(mapID, read(pos.GetXY, pos))
+    if point then return point.x, point.y, nil, point.map, mapID end
+end
+
+local function playerPosition()
+    local x, y, z, map, mapID = playerWorldCoordinates()
+    if not x then return end
+    -- Forever can supply zero as a placeholder height.
+    return {map = map, x = x, y = y, z = z ~= 0 and z or nil,
+        uiMapID = mapID or read(C_Map.GetBestMapForUnit, "player")}
+end
+
+local function stitchedMap()
+    local api = OpenMapAPI
+    if type(api) == "table" and api.major == 1 and (api.version or 0) >= 2
+        and api.IsStitched() then return api end
+end
+
+local route, walk, drawnRoute, overlay, drawnMap, drawnWidth, drawnHeight, drawnAPI, drawnArt
+local drawnIndex,drawnX,drawnY,drawnZ
+local painter, endpoint, drawnManual
+local manual
+local function clearMap()
+    if painter then painter:clear() end
+    if endpoint then endpoint:hide() end
+end
+local function drawMap()
+    local map = WorldMapFrame
+    if not map or not map:IsShown() or not map.GetCanvas then return end
+    local canvas, mapID = map:GetCanvas(), map:GetMapID()
+    if not canvas or not mapID then return end
+    local w, h = canvas:GetWidth(), canvas:GetHeight()
+    local api = stitchedMap()
+    local art = api and api.ArtTopLevel()
+    local path=walk and walk.visible and walk or nil
+    local nextIndex=path and path.nextIndex
+    local head=path and path.head
+    if path == drawnRoute and nextIndex==drawnIndex and (not head or (drawnX==head.x and drawnY==head.y and drawnZ==head.z))
+        and mapID == drawnMap and w == drawnWidth and h == drawnHeight
+        and api == drawnAPI and art == drawnArt and drawnManual == (manual ~= nil) then return end
+    drawnRoute, drawnMap, drawnWidth, drawnHeight = path, mapID, w, h
+    drawnIndex,drawnX,drawnY=nextIndex,head and head.x,head and head.y
+    drawnZ=head and head.z
+    drawnAPI, drawnArt, drawnManual = api, art, manual ~= nil
+    if not path or w <= 0 or h <= 0 then clearMap(); return end
+
+    local nw, se
+    if not api then
+        nw, se = mapPoint(mapID, 0, 0), mapPoint(mapID, 1, 1)
+        if not nw or not se or se.map ~= nw.map or se.x == nw.x or se.y == nw.y then
+            drawnMap = nil -- The map art can appear before its bounds are available.
+            clearMap()
+            return
+        end
+    end
+    if not overlay then
+        overlay = CreateFrame("Frame", nil, canvas)
+        overlay:SetAllPoints(canvas)
+        overlay:EnableMouse(false)
+        painter = ns.NewRoutePainter(overlay, "TOPLEFT", ns.RouteStyle.map)
+        endpoint = ns.NewRouteMarker(overlay, ns.RouteStyle.map.ring)
+    end
+    -- On OpenMap neighbouring zones extend beyond the host canvas. Its scroll frame clips the view.
+    overlay:SetClipsChildren(not api)
+    local levels = map.GetPinFrameLevelsManager and map:GetPinFrameLevelsManager()
+    local level = levels and levels:GetValidFrameLevel("PIN_FRAME_LEVEL_QUEST_BLOB")
+    overlay:SetFrameLevel(math.max(level or canvas:GetFrameLevel() + 1, art and art + 1 or 0))
+
+    local prevU, prevV, prevMap = nil, nil, nil
+    painter:begin()
+    local first=nextIndex-(path.join and 2 or 1)
+    for i=first,#route do
+        local point=i==first and head or (i<nextIndex and path.join or route[i])
+        local u, v
+        if api then
+            u, v = api.CanvasFromWorldPos(point.map, point.x, point.y)
+        elseif point.map == nw.map then
+            -- UnitPosition x increases northward and y westward. Canvas u is horizontal.
+            u, v = (point.y - nw.y) / (se.y - nw.y), (point.x - nw.x) / (se.x - nw.x)
+        end
+        if prevU and u and v and prevMap == point.map and (prevU ~= u or prevV ~= v)
+            and (api or (math.max(prevU, u) >= 0 and math.min(prevU, u) <= 1
+                and math.max(prevV, v) >= 0 and math.min(prevV, v) <= 1)) then
+            painter:segment(prevU * w, -prevV * h, u * w, -v * h)
+        end
+        prevU, prevV, prevMap = u, v, point.map
+    end
+    painter:finish()
+    if prevU and prevV and (api or (fraction(prevU) and fraction(prevV))) then
+        endpoint:place(overlay, "TOPLEFT", prevU*w, -prevV*h, manual ~= nil)
+    else endpoint:hide() end
+end
+
+local nav, db, current, following, emptyMessage
+local readyPoints
+local walkTarget, activeKey, travelText, routeError, lastAttempt
+local dirty, planAge, travelAge, drawAge = true, 0, 0, 0
+local retry = false
+local searching, replacingDeviation, offPathAge = false, false, 0
+
+local function notice(message) print("|cffffce75EZpex|r — " .. message) end
+local function squared(a,b)
+    if not a or not b or a.map ~= b.map then return math.huge end
+    return (a.x-b.x)^2 + (a.y-b.y)^2
+end
+local function samePoint(a,b)
+    return a==b or (a and b and a.map==b.map and a.x==b.x and a.y==b.y and a.z==b.z)
+end
+local failures = {
+    ["different-map"]="Changement de continent nécessaire.",
+    ["no-position"]="Position du personnage indisponible.",
+    ["nodata"]="Carte de marche indisponible.",
+    ["outside"]="Point hors de la carte de marche.",
+    ["offmesh"]="Point hors du terrain praticable.",
+    ["unreachable"]="Aucun chemin à pied trouvé.",
+}
+local function updateTracker()
+    local text = routeError or travelText or (not manual and current and current.detail)
+    local nextTitle = not manual and following and following.title or nil
+    if manual and current then nextTitle=current.title end
+    ns.UpdateTracker({
+        mode=manual and "GPS" or db.mode,
+        title=manual and "Rejoindre le point marqué" or (current and current.title) or emptyMessage or "Aucune quête dans le journal",
+        detail=text, nextTitle=nextTitle, note=not manual and current and current.note or nil,
+    })
+end
+
+local function onRoute(points, reason)
+    local returnedToPath=replacingDeviation and walk and walk.visible and not walk.offPath
+    searching,replacingDeviation,offPathAge=false,false,0
+    if returnedToPath then return end
+    route=points
+    walk=ns.NewWalkProgress(points)
+    if walk then walk:update(playerWorldCoordinates()) end
+    routeError=nil
+    retry=false
+    if not points and reason~="no-destination" then
+        routeError=failures[reason] or "Aucun chemin à pied trouvé."
+        retry=true
+    elseif points and manual and manual.announce then
+        manual.announce=nil
+        notice("Détour tracé. Clique sur « Reprendre les quêtes » dans le suivi pour revenir.")
+    end
+    updateTracker()
+    drawMap()
+end
+
+local function leftPath(pos)
+    -- After leaving a previously valid path, allow a new search even if the
+    -- player backtracked to its original start. Do not loop on an unusable result.
+    return not searching and walk and walk.visible and walk.offPath and offPathAge>=0.75
+        and pos and (walk.wasOnPath or squared(lastAttempt,pos)>6^2)
+end
+
+local function refreshTravel(force)
+    local pos=playerPosition()
+    local goal=manual or (current and current.point)
+    local key=manual and "manual" or (current and current.key)
+    local leg, instruction
+    if goal and pos then leg,instruction=ns.TravelLeg(pos,goal,db.hearth,db.travel) end
+    travelText=instruction
+    if goal and not pos then travelText="Position du personnage indisponible." end
+    if goal and not pos and key==activeKey then updateTracker(); return end
+    local changed=key~=activeKey or not samePoint(leg,walkTarget)
+        or (leg and pos and lastAttempt and lastAttempt.map~=pos.map)
+    local deviated=leftPath(pos)
+    local retryDue=retry and pos and leg and squared(lastAttempt,pos)>12^2
+    if changed or (not searching and (force or deviated or retryDue)) then
+        if changed then route,walk=nil,nil end
+        activeKey,walkTarget,lastAttempt=key,leg,pos
+        searching,replacingDeviation,offPathAge=true,not changed and deviated,0
+        routeError,retry=nil,false
+        nav:setTargets(not manual and leg or nil,manual and leg or nil)
+    end
+    updateTracker()
+    drawMap()
+end
+
+local function refreshPlan(force)
+    if not db then return end
+    dirty,planAge=false,0
+    local steps, message
+    if db.mode=="Guide" then
+        readyPoints=nil
+        steps,message=ns.GuidePlan(playerPosition(),db.guide)
+    else
+        steps,message,readyPoints=ns.JournalPlan(playerPosition(),db.gap)
+    end
+    current,following,emptyMessage=steps and steps[1],steps and steps[2],message
+    refreshTravel(force)
+    if ns.RefreshOptions then ns.RefreshOptions() end
+end
+
+function ns.Options() return db end
+function ns.ChangeMode(mode)
+    if not db or (mode~="Guide" and mode~="Libre") then return end
+    db.mode=mode
+    refreshPlan(false)
+end
+function ns.ChangeGap(delta)
+    db.gap=math.max(0,math.min(60,db.gap+delta))
+    refreshPlan(false)
+end
+function ns.SetHearth(enabled)
+    db.hearth=enabled
+    refreshTravel(true)
+    if ns.RefreshOptions then ns.RefreshOptions() end
+end
+function ns.SetArrow(enabled)
+    db.arrow=enabled
+    if ns.RefreshOptions then ns.RefreshOptions() end
+end
+function ns.ChangeRouteTheme(delta)
+    local themes=ns.RouteStyle.themes
+    local i=(ns.RouteStyle.current.index-1+delta)%#themes+1
+    db.theme=ns.SetRouteTheme(themes[i].key)
+    drawnRoute=nil
+    if ns.ResetMinimapRoute then ns.ResetMinimapRoute() end
+    drawMap()
+    if ns.RefreshOptions then ns.RefreshOptions() end
+end
+function ns.ListGuides() return ns.GuideList(playerPosition(),db.guide) end
+function ns.SelectGuide(id)
+    if ns.GuideSelect(playerPosition(),db.guide,id)==false then return end
+    ns.ChangeMode("Guide")
+end
+function ns.MoveGuide(delta)
+    if db.mode~="Guide" then return end
+    ns.GuideMove(playerPosition(),db.guide,delta)
+    refreshPlan(false)
+end
+function ns.ResumeQuests()
+    if not manual then return end
+    manual=nil
+    refreshPlan(true)
+end
+
+local function onMapClick(canvas, button)
+    if button ~= "LeftButton" or not IsShiftKeyDown() or IsControlKeyDown() or IsAltKeyDown() then return false end
+    local activeChat = ChatFrameUtil and ChatFrameUtil.GetActiveWindow or ChatEdit_GetActiveWindow
+    if activeChat and activeChat() then return false end
+
+    local goal
+    local api = stitchedMap()
+    if api then
+        local u, v = api.CursorPosition()
+        local mapID = u and v and api.MapAt(u, v)
+        if mapID then goal = mapPoint(mapID, api.MapFromWorld(mapID, u, v)) end
+    else
+        goal = mapPoint(canvas:GetMapID(), canvas:GetNormalizedCursorPosition())
+    end
+    if not goal then return false end
+    manual = goal
+    manual.announce=true
+    refreshTravel(true)
+    return true
+end
+
+local hooked
+local function attachMap()
+    local map = WorldMapFrame
+    if not hooked and map and map.AddCanvasClickHandler and map.GetNormalizedCursorPosition then
+        -- Shortest Path Forever uses 1001 for the same gesture.
+        map:AddCanvasClickHandler(onMapClick, 1002)
+        hooked = true
+    end
+end
+
+local driver = CreateFrame("Frame")
+local journalEvents={
+    "QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
+    "QUEST_WATCH_UPDATE","PLAYER_LEVEL_UP","BAG_UPDATE_DELAYED","ZONE_CHANGED_NEW_AREA",
+    "ZONE_CHANGED","ZONE_CHANGED_INDOORS","PLAYER_REGEN_ENABLED",
+}
+local travelEvents={"TAXIMAP_OPENED","HEARTHSTONE_BOUND","PLAYER_BIND_CHANGED",
+    "UNIT_SPELLCAST_SUCCEEDED","PLAYER_CONTROL_GAINED","PLAYER_CONTROL_LOST"}
+driver:RegisterEvent("PLAYER_ENTERING_WORLD")
+driver:RegisterEvent("ADDON_LOADED")
+for _,event in ipairs(journalEvents) do pcall(driver.RegisterEvent,driver,event) end
+for _,event in ipairs(travelEvents) do pcall(driver.RegisterEvent,driver,event) end
+driver:SetScript("OnEvent",function(_,event,...)
+    if event=="ADDON_LOADED" then
+        if nav and (...)=="Blizzard_WorldMap" then attachMap() end
+        return
+    end
+    if event=="PLAYER_ENTERING_WORLD" then
+        EZpexCharacter=type(EZpexCharacter)=="table" and EZpexCharacter or {}
+        db=EZpexCharacter
+        db.mode=db.mode=="Guide" and "Guide" or "Libre"
+        db.gap=math.max(0,math.min(60,tonumber(db.gap) or 2))
+        db.hearth=db.hearth==true
+        db.arrow=db.arrow==true
+        db.travel=type(db.travel)=="table" and db.travel or {}
+        db.guide=type(db.guide)=="table" and db.guide or {}
+        if ns.SetRouteTheme then db.theme=ns.SetRouteTheme(db.theme) end
+        if not nav then
+            nav=ns.NewNavigation(ns.Path,playerPosition,onRoute,function()
+                return {profile=read(UnitFactionGroup,"player")}
+            end)
+        end
+        ns.InitMinimapButton()
+        attachMap()
+    end
+    if not nav then return end
+    if event=="UNIT_SPELLCAST_SUCCEEDED" and (...)~="player" then return end
+    if ns.TravelEvent then ns.TravelEvent(event,playerPosition(),db.travel,...) end
+    if ns.GuideEvent then ns.GuideEvent(event,db.guide,...) end
+    if event=="PLAYER_ENTERING_WORLD" then refreshPlan(true)
+    elseif event=="PLAYER_REGEN_ENABLED" and retry then
+        refreshTravel(true)
+    elseif event~="UNIT_SPELLCAST_SUCCEEDED" then dirty=true end
+end)
+
+driver:SetScript("OnUpdate",function(_,dt)
+    if not nav then return end
+    if walk then walk:update(playerWorldCoordinates()) end
+    if walk and walk.visible and walk.offPath then offPathAge=offPathAge+dt else offPathAge=0 end
+    ns.UpdateMinimap(walk, manual ~= nil)
+    if ns.UpdateArrow then
+        ns.UpdateArrow(db.arrow and walk or nil, manual and "Point marqué" or (current and current.title), dt)
+    end
+    planAge,travelAge,drawAge=planAge+dt,travelAge+dt,drawAge+dt
+    if drawAge<0.25 then return end
+    drawAge=0
+    local pos=playerPosition()
+    if manual and squared(manual,pos)<=8^2 then
+        local endpoint=route and route[#route]
+        if not endpoint or not pos.z or not endpoint.z or math.abs(pos.z-endpoint.z)<=8 then ns.ResumeQuests() end
+    end
+    if (dirty and planAge>=0.45) or (db.mode=="Guide" and not manual and planAge>=3) then
+        if not manual or db.mode=="Libre" then refreshPlan(false) end
+    end
+    if travelAge>=3 or leftPath(pos) then
+        travelAge=0
+        if readyPoints and #readyPoints>0 and not manual and current and not current.localTurnIn
+            and ns.HasNearbyTurnIn(pos,readyPoints) then
+            refreshPlan(false)
+        elseif manual or current then refreshTravel(false) end
+    end
+    drawMap()
+end)
+
+SLASH_EZPEX1="/ezpex"
+SLASH_EZPEX2="/eznav"
+local function command(input)
+    if not db then return end
+    local cmd=(input or ""):lower():match("^%s*(.-)%s*$")
+    if cmd=="libre" then ns.ChangeMode("Libre")
+    elseif cmd=="guide" then ns.ChangeMode("Guide")
+    elseif cmd=="reprendre" then ns.ResumeQuests()
+    elseif cmd=="suivant" then ns.MoveGuide(1)
+    elseif cmd=="precedent" or cmd=="précédent" then ns.MoveGuide(-1)
+    elseif cmd=="fleche" or cmd=="flèche" then ns.SetArrow(not db.arrow)
+    else ns.ToggleOptions() end
+end
+SlashCmdList.EZPEX=command

@@ -1,0 +1,178 @@
+-- lua spike/nav/journal_test.lua <built EZpex directory> [journal.lua to test]
+local ns, pack = {}, assert(arg[1], "built EZpex folder required")
+assert(loadfile(pack .. "/journal-data.lua"))("EZpex", ns)
+assert(loadfile(arg[2] or "spike/nav/journal.lua"))("EZpex", ns)
+
+local db, rows, objects, ready, nextPoints = ns.JournalDB, {}, {}, {}, {}
+local level = 22
+UnitLevel = function() return level end
+C_QuestLog = {
+    GetNumQuestLogEntries = function() return #rows end,
+    GetInfo = function(i) return rows[i] end,
+    GetQuestObjectives = function(id) return objects[id] end,
+    ReadyForTurnIn = function(id) return ready[id] end,
+    GetNextWaypoint = function(id)
+        local p = nextPoints[id]
+        if p then return p[1], p[2], p[3] end
+    end,
+}
+local function quest(id)
+    return {questID=id}
+end
+local darkshire = {map=0, x=-10516, y=-1161.2}
+local function assertNear(a,b) assert(math.abs(a-b) < 0.1, tostring(a) .. " != " .. tostring(b)) end
+local function countQuest(route, id)
+    local n = 0
+    for _, step in ipairs(route) do if step.questID == id then n = n + 1 end end
+    return n
+end
+
+-- Real quest records, real Forever map bounds, no waypoint, no C_Map,
+-- no supertracking or quest watches. Same quest ID on both sides of +2.
+rows = {{isHeader=true}, quest(66), {questID=66}, {questID=7,isHidden=true}}
+assert(db.quests[66][2] == 28)
+local route, why = ns.JournalPlan(darkshire, 2)
+assert(#route == 0 and why:find("seuil"))
+ready[66] = true
+route = ns.JournalPlan(darkshire, 2)
+assert(#route == 1 and route[1].kind == "turnin")
+assert(route[1].title == "Rendre à Greffier Daltry" and route[1].detail == "La légende de Stalvan")
+local p = route[1].point
+assert(p.map == 0 and p.uiMapID == 1431)
+assertNear(p.x,-10559.066)
+assertNear(p.y,-1124.167)
+print(("66, personnage 22, quête 28, seuil +2 : %s (%.1f, %.1f)"):format(route[1].title,p.x,p.y))
+ready[66] = false
+route = ns.JournalPlan(darkshire, 6)
+assert(#route == 1 and route[1].kind == "objective" and route[1].point.uiMapID == 1431)
+
+-- Forever can leave its completion flag false for a delivery and for item
+-- collections whose last line just finished. Verify live data before inferring.
+local bags = {}
+C_Item = {GetItemCount = function(id) return bags[id] or 0 end}
+HaveQuestData = function() return true end
+C_QuestLog.GetRequiredMoney = function() return -1 end
+objects[66]={}
+route=ns.JournalPlan(darkshire,2)
+assert(#route==1 and route[1].kind=="turnin","known dialogue delivery should bypass the level cap")
+HaveQuestData=function() return false end
+assert(#ns.JournalPlan(darkshire,2)==0,"uncached quest mistaken for delivery")
+HaveQuestData=function() return true end
+C_QuestLog.GetNumQuestObjectives=function() return 1 end
+assert(#ns.JournalPlan(darkshire,2)==0,"empty snapshot hid a native objective")
+C_QuestLog.GetNumQuestObjectives=nil
+C_QuestLog.GetRequiredMoney=function() return 100 end
+GetMoney=function() return 50 end
+assert(#ns.JournalPlan(darkshire,2)==0,"missing turn-in money")
+C_QuestLog.GetRequiredMoney=function() return -1 end
+objects[66]=nil
+rows,objects[337]={quest(337)},{}
+assert(#ns.JournalPlan(darkshire,2)==0,"missing delivery book")
+bags[2794]=1
+route=ns.JournalPlan(darkshire,2)
+assert(#route==1 and route[1].kind=="turnin","book is in the character's bags")
+rows,objects[93]={quest(93)},{{type="item",objectID=2251,finished=true,numFulfilled=6,numRequired=6}}
+route=ns.JournalPlan(darkshire,2)
+assert(#route==1 and route[1].kind=="turnin","Grual can accept six crab legs")
+IsQuestSequenced=function() return true end
+assert(ns.JournalPlan(darkshire,2)[1].kind~="turnin","sequenced quest can reveal another objective")
+IsQuestSequenced=nil
+objects[93],objects[337]=nil,nil
+
+-- Real Darkshire stops, with the character on the street at 75,45. Both
+-- Grual (93) and Daltry (66, above the level cap) can take a quest now.
+-- Sven (164) can too, but is on the opposite side of the zone.
+local bounds = db.liveFrames[1431]
+local street = {map = 0, uiMapID = 1431, x = bounds[2] + .45 * (bounds[3] - bounds[2]),
+    y = bounds[4] + .75 * (bounds[5] - bounds[4])}
+ready[93], ready[66], ready[164] = true, true, true
+rows = {quest(93), quest(66), quest(56), quest(96139), quest(164)}
+route = ns.JournalPlan(street, 2)
+local localRecipients = {[93] = "Chef Grual", [66] = "Greffier Daltry"}
+for i = 1, 2 do
+    local stop = route[i]
+    assert(stop.kind == "turnin" and localRecipients[stop.questID] and
+        stop.point and stop.point.name == localRecipients[stop.questID],
+        ("Darkshire stop %d heads to %s (%s) before both local hand-ins"):format(i, stop.title, stop.detail))
+    localRecipients[stop.questID] = nil
+end
+assert(countQuest(route, 164) == 1, "distant ready hand-in disappeared")
+rows = {quest(56), quest(164)}
+route = ns.JournalPlan(street, 2)
+assert(route[1].questID == 56 and route[1].kind == "objective" and countQuest(route, 164) == 1,
+    "a distant ready hand-in should not preempt the local hunting grounds")
+ready[93], ready[66], ready[164] = nil, nil, nil
+
+-- Real item/droppers, kill, object, event, talk, cross-continent itinerary,
+-- multiple open lines, readiness flags and per-line localized progression.
+rows = {quest(6), quest(12), quest(29), quest(62), quest(921)}
+level = 60
+objects[6] = {{type="item", objectID=182, text="Tête de Garrick", numFulfilled=0, numRequired=1}}
+objects[12] = {{type="monster", objectID=95, text="Contrebandier", numFulfilled=15, numRequired=15, finished=true},
+               {type="monster", objectID=504, text="Trappeur", numFulfilled=3, numRequired=15}}
+objects[29] = {{type="object", objectID=15885, text="Trouver le sanctuaire"}}
+objects[62] = {{type="event", text="Explorer la mine"}}
+ready[6] = true -- inconsistent incomplete kill/item must remain open
+rows[#rows+1] = quest(1090) -- talk to Piznik in Stonetalon
+route = ns.JournalPlan(darkshire, 2)
+local lastObj, endAt, kinds = {}, {}, {}
+for i, step in ipairs(route) do
+    if step.kind == "turnin" then
+        assert(not endAt[step.questID])
+        endAt[step.questID] = i
+    else
+        assert(not endAt[step.questID], "hand-in precedes a prerequisite")
+        lastObj[step.questID] = step
+        kinds[step.questID] = step.point and true or kinds[step.questID]
+    end
+end
+for _, row in ipairs(rows) do assert(kinds[row.questID] and endAt[row.questID], tostring(row.questID)) end
+assert(countQuest(route,12) == 2 and lastObj[12].title:find("3/15"))
+assert(lastObj[12].point.name == db.entities[504][1], "line reordering changed target")
+assert(lastObj[6].title:find("0/1") and lastObj[6].point.name == db.entities[103][1])
+assert(lastObj[62].point.map == 0 and lastObj[921].point.map == 1)
+assertNear(lastObj[62].point.x, -7939.583 + (-10254.166 + 7939.583) * .823)
+
+-- Unknown quest fallback: a waypoint applies only to one open line, then
+-- the client can advance the objective on the next actual journal change.
+rows, objects = {quest(999900)}, {[999900]={{text="Premier"}, {text="Deuxième"}}}
+nextPoints[999900] = {2500, 0.25, 0.50}
+CreateVector2D = function(x,y) return {GetXY=function() return x,y end} end
+C_Map = {GetWorldPosFromMapPos=function(_,v) return 99,v end}
+route = ns.JournalPlan(darkshire,2)
+assert(#route == 3 and route[1].point.map == 99 and route[1].point.uiMapID == 2500 and not route[2].point)
+objects[999900][1].finished = true
+route = ns.JournalPlan(darkshire,2)
+assert(route[1].key == "q999900:o2" and route[1].point)
+ready[999900] = true
+route = ns.JournalPlan(nil,2)
+assert(#route == 1 and route[1].kind == "turnin" and route[1].point)
+
+-- The zone quest POI also works when GetNextWaypoint is empty. Its local
+-- coordinates use the map queried on Forever, even if the row names a parent.
+nextPoints[999900] = nil
+GetQuestUiMapID = function() return 1431 end
+C_Map = nil
+C_QuestLog.GetQuestsOnMap = function(zone)
+    assert(zone == 1431)
+    return {{questID=999900, mapID=1415, x=0.725, y=0.468}}
+end
+route = ns.JournalPlan(darkshire,2)
+assert(route[1].point.uiMapID == 1431 and route[1].point.map == 0)
+assertNear(route[1].point.x,-10559.066)
+
+-- A nearest-neighbour tour would go 12 -> 0 -> 50 from 10. Looking at
+-- the full tour places the left-hand stop before its right-hand neighbour.
+C_Map = nil
+local ids, xs = {700001,700002,700003}, {12,0,50}
+rows = {}
+db.frames[1] = {0,0,100,0,100}
+for i, id in ipairs(ids) do
+    db.quests[id] = {"Test", 10, {id}, {}}
+    db.entities[id] = {"PNJ", ("1,0,0,%d"):format(xs[i])}
+    rows[#rows+1] = quest(id)
+    ready[id] = true
+end
+route = ns.JournalPlan({map=0,x=10,y=0},2)
+assert(route[1].point.x == 0 and route[2].point.x == 12 and route[3].point.x == 50)
+print("Journal vérifié : seuil, livraisons, progression, cibles, coordonnées, précédences et ordre de la tournée.")

@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+.DS_Store
+# Générées à l’assemblage
+spike/nav/media/

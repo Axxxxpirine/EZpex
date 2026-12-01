@@ -1,0 +1,193 @@
+-- Test the shipped addon against its real guide, quest, travel and terrain packs.
+-- The simulated character is standing in Darkshire, with no native quest waypoint.
+local root=assert(arg[1],"expected installed AddOns directory")
+local ns,env=dofile("spike/nav/runtime.lua")(root)
+local pending
+ns.Path.after=function(fn) pending=fn end
+local find, endpoint = ns.Path.Find, nil
+ns.Path.Find=function(map,from,target,done,options)
+    endpoint=nil
+    return find(map,from,target,function(points,cost)
+        if points then endpoint=points[#points] end
+        done(points,cost)
+    end,options)
+end
+local db=assert(ns.JournalDB)
+local bounds=assert(db.frames[1431])
+local function vector(x,y) return {GetXY=function() return x,y end} end
+local function world(x,y) return bounds[2]+(bounds[3]-bounds[2])*y,bounds[4]+(bounds[5]-bounds[4])*x end
+env.CreateVector2D=vector
+local px,py=world(.763,.452)
+env.UnitPosition=function() return px,py,nil,0 end
+env.UnitLevel=function() return 22 end
+env.UnitRace=function() return "Nain","Dwarf",3 end
+env.UnitClass=function() return "Chasseur","HUNTER",3 end
+env.UnitFactionGroup=function() return "Alliance" end
+env.GetLocale=function() return "frFR" end
+env.C_Map={
+    GetBestMapForUnit=function() return 1431 end,
+    GetMapInfo=function(id) return {mapID=id,name="Bois de la Pénombre"} end,
+    GetWorldPosFromMapPos=function(id,pos)
+        if id==1431 then return 0,vector(world(pos:GetXY())) end
+    end,
+}
+local row={questID=66,title="La légende de Stalvan",level=28,isComplete=true}
+env.C_QuestLog={
+    GetNumQuestLogEntries=function() return 1,1 end,
+    GetInfo=function(i) if i==1 then return row end end,
+    IsComplete=function(id) return id==66 end,
+    IsOnQuest=function(id) return id==66 end,
+    GetQuestObjectives=function() return {} end,
+    GetLogIndexForQuestID=function(id) return id==66 and 1 end,
+    IsQuestFlaggedCompleted=function() return false end,
+}
+env.SlashCmdList={}
+local function no() return false end
+env.IsShiftKeyDown=function() return true end
+env.IsControlKeyDown=no
+env.IsAltKeyDown=no
+env.UISpecialFrames={}
+local map,driver,track,strings,frames=nil,nil,nil,{},{}
+local object
+local methods={}
+function methods:SetText(s) self.text=s end
+function methods:GetText() return self.text end
+function methods:RegisterEvent(e) self.events[e]=true end
+function methods:RegisterForDrag(button) self.dragButton=button end
+function methods:RegisterForClicks() end
+function methods:GetParent() return self.parent end
+function methods:HookScript(e,fn) self.scripts[e]=fn end
+function methods:SetScript(e,fn) self.scripts[e]=fn end
+function methods:AddCanvasClickHandler(fn) self.click=fn end
+function methods:CreateFontString() local s=object();strings[#strings+1]=s;return s end
+function methods:CreateTexture() return object() end
+function methods:CreateLine() return object() end
+function methods:IsShown() return self.shown end
+function methods:Show() self.shown=true end
+function methods:Hide() self.shown=false end
+function methods:SetShown(s) self.shown=s end
+function methods:GetWidth() return 640 end
+function methods:GetHeight() return 480 end
+function methods:GetFrameLevel() return 2 end
+function methods:GetMapID() return 1431 end
+function methods:GetCanvas() return self end
+function methods:GetNormalizedCursorPosition() return .75,.46 end
+local mt={__index=function(_,k)
+    if methods[k] then return methods[k] end
+    if k:match("^Set") or k=="EnableMouse" or k=="EnableMouseWheel" or k=="ClearAllPoints" then return function() end end
+end}
+function object() return setmetatable({shown=true,scripts={},events={}},mt) end
+env.CreateFrame=function(_,name,parent,template)
+    local f=object()
+    f.parent=parent
+    if template=="BasicFrameTemplateWithInset" then f.TitleText=object() end
+    if name then env[name]=f end
+    frames[#frames+1]=f
+    if not driver then driver=f end
+    return f
+end
+map=object()
+env.WorldMapFrame=map
+env.UIParent=object()
+env.Minimap=object()
+local function flush()
+    local i=0
+    while pending do local fn=pending;pending=nil;fn();i=i+1;assert(i<20000) end
+end
+local function contains(pattern)
+    for _,s in ipairs(strings) do if (s.text or ""):find(pattern,1,true) then return true end end
+end
+assert(loadfile(root.."/EZpex/client.lua","t",env))("EZpex",ns)
+driver.scripts.OnEvent(driver,"PLAYER_ENTERING_WORLD")
+flush()
+assert(contains("EZpex · Libre") and contains("Daltry"),"quest 66 did not acquire a database destination")
+local launcher=assert(env.EZpexMinimapButton,"minimap launcher missing after login")
+launcher.scripts.OnClick(launcher,"LeftButton")
+assert(env.EZpexOptionsFrame:IsShown(),"minimap launcher must open the EZpex settings")
+launcher.scripts.OnClick(launcher,"LeftButton")
+assert(not env.EZpexOptionsFrame:IsShown(),"second click should close settings")
+local dragHandle
+for _,frame in ipairs(frames) do
+    if frame~=launcher and frame.dragButton=="LeftButton" and frame.scripts.OnDragStart and frame.scripts.OnDragStop then dragHandle=frame end
+end
+assert(dragHandle and dragHandle.scripts.OnClick,"tracker needs a draggable, clickable title")
+local function atDaltry()
+    return endpoint and endpoint.map==0 and math.abs(endpoint.x+10559.1)<1
+        and math.abs(endpoint.y+1124.2)<1
+end
+assert(atDaltry(),"the walking route did not reach Daltry")
+local resume=env.EZpexResumeButton
+assert(not resume or not resume:IsShown(),"resume button visible without a detour")
+assert(map.click(map,"LeftButton"))
+flush()
+assert(contains("EZpex · GPS"))
+local pinX,pinY=world(.75,.46)
+assert(endpoint and math.abs(endpoint.x-pinX)<1 and math.abs(endpoint.y-pinY)<1,"manual route missed pin")
+resume=env.EZpexResumeButton
+assert(resume and resume:IsShown() and resume:GetText()=="Reprendre les quêtes","GPS needs a visible resume button")
+assert(resume.scripts.OnClick,"resume button has no click action")(resume,"LeftButton")
+flush()
+assert(contains("EZpex · Libre") and contains("Daltry"))
+assert(atDaltry(),"clicking resume did not restore the route to Daltry")
+assert(not resume:IsShown(),"resume button stayed visible after clicking it")
+assert(not env.EZpexOptionsFrame or not env.EZpexOptionsFrame:IsShown(),"resuming also opened the settings")
+env.SlashCmdList.EZPEX("guide")
+flush()
+assert(contains("EZpex · Guide"))
+assert(not resume:IsShown(),"resume button visible in Guide without a detour")
+local guides=ns.ListGuides()
+assert(type(guides)=="table" and #guides>1,"faction guide library missing")
+local plan=ns.GuidePlan({map=0,x=px,y=py,uiMapID=1431},env.EZpexCharacter.guide)
+assert(plan[1] and contains(plan[1].title) and plan[2] and contains(plan[2].title),"active and next guide steps missing")
+assert(map.click(map,"LeftButton"))
+flush()
+assert(resume:IsShown(),"guide detours must offer the same resume action")
+resume.scripts.OnClick(resume,"LeftButton")
+flush()
+assert(contains("EZpex · Guide") and contains(plan[1].title) and not resume:IsShown(),
+    "clicking resume must return to the active guide step")
+assert(map.click(map,"LeftButton"))
+flush()
+px,py=pinX,pinY
+driver.scripts.OnUpdate(driver,1)
+flush()
+assert(contains("EZpex · Guide") and not resume:IsShown(),"arrival must hide the resume action automatically")
+env.SlashCmdList.EZPEX("")
+assert(env.EZpexOptionsFrame:IsShown(),"settings did not open")
+ns.ChangeGap(1)
+ns.SetHearth(true)
+assert(env.EZpexCharacter.gap==3 and env.EZpexCharacter.hearth)
+assert(env.EZpexCharacter.theme=="lisere" and contains("Style du tracé     Liseré"),"default route theme")
+ns.ChangeRouteTheme(-1)
+assert(env.EZpexCharacter.theme=="fondu" and contains("Style du tracé     Fondu"),"route theme cycles backwards")
+for _=1,6 do ns.ChangeRouteTheme(1); driver.scripts.OnUpdate(driver,1/60) end
+ns.ChangeRouteTheme(1)
+assert(env.EZpexCharacter.theme=="lisere","route theme cycles back to Liseré")
+assert(not env.EZpexCharacter.arrow and not env.EZpexArrowFrame,"the direction arrow is off by default")
+env.SlashCmdList.EZPEX("flèche")
+driver.scripts.OnUpdate(driver,1/60)
+assert(env.EZpexCharacter.arrow and env.EZpexArrowFrame and env.EZpexArrowFrame:IsShown()
+    and (function()
+        for _,str in ipairs(strings) do if (str.text or ""):match("^%d[%d ]* m$") then return true end end
+    end)(),"the arrow shows the walking distance once switched on")
+ns.SetArrow(false)
+driver.scripts.OnUpdate(driver,1/60)
+assert(not env.EZpexArrowFrame:IsShown(),"switching the arrow off hides it")
+-- Follow both hand-ins on real terrain before starting the hunt outside town.
+local held = {{questID=56},{questID=96139},{questID=93,isComplete=true},row}
+env.C_QuestLog.GetNumQuestLogEntries=function() return #held,#held end
+env.C_QuestLog.GetInfo=function(i) return held[i] end
+px,py=world(.75,.45)
+env.SlashCmdList.EZPEX("libre")
+flush()
+local grualX,grualY=world(.737,.436)
+assert(endpoint and math.abs(endpoint.x-grualX)<1 and math.abs(endpoint.y-grualY)<1,
+    "the first locally ready quest must route to Grual")
+px,py=grualX,grualY
+table.remove(held,3)
+driver.scripts.OnEvent(driver,"QUEST_TURNED_IN",93)
+driver.scripts.OnUpdate(driver,1)
+flush()
+assert(atDaltry(),"after handing in to Grual, route to Daltry before leaving Darkshire")
+ns.CloseRuntime()
+print("OK: installé, rendu hors seuil de la quête 66, détour sur la carte, reprise, choix du guide, réglages")

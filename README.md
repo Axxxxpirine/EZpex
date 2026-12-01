@@ -1,0 +1,84 @@
+# EZpex
+
+Addon de suivi de quêtes et de guidage pour **WoW Forever** (client Classic, interface 16001).
+
+EZpex affiche l'objectif en cours sous la minicarte et calcule le **chemin praticable** jusqu'au prochain objectif ou PNJ de rendu. Il trace ce chemin sur la carte du monde et sur la minicarte.
+
+## Fonctions
+
+- **Mode Libre** (par défaut) : à partir de la position du personnage, EZpex ordonne les objectifs et les rendus des quêtes déjà acceptées, en tenant compte des distances. Il peut enchaîner plusieurs zones. Un réglage limite l'écart de niveau au-dessus du personnage (+2 au départ).
+- **Mode Guide** : suit un guide de progression détaillé de 69 chapitres (Alliance, Horde et communs, niveaux 1 à 60). Des boutons permettent d'avancer ou de reculer d'une étape.
+- **GPS manuel** : un Maj-clic sur la carte pose une destination, qui passe avant les quêtes. Le bouton « Reprendre les quêtes » ramène au plan normal.
+- **Tracé du trajet** sur la carte et la minicarte, avec six styles au choix : Liseré, Fil d'Ariane, Néon, Carte au trésor, Flèches et Fondu. Chaque style a sa propre marque de destination, dorée pour une quête et turquoise pour un point GPS.
+- **Flèche de direction** (optionnelle) : elle indique la direction à prendre en suivant le chemin et affiche la distance à pied jusqu'à l'arrivée. On la déplace en la glissant, et un clic droit la masque.
+- **Pierre de foyer** : un réglage permet de l'inclure ou non dans le calcul des trajets.
+- Le suivi a un fond transparent et se déplace en glissant son titre. Une bulle sur la minicarte ouvre les réglages. Tous les réglages sont mémorisés par personnage.
+
+## Commandes
+
+| Commande | Effet |
+| --- | --- |
+| `/ezpex` ou `/eznav` | Ouvre les réglages |
+| `/ezpex libre`, `/ezpex guide` | Change de mode |
+| `/ezpex suivant`, `/ezpex précédent` | Avance ou recule d'une étape du guide |
+| `/ezpex reprendre` | Abandonne le point GPS et reprend les quêtes |
+| `/ezpex flèche` | Affiche ou masque la flèche de direction |
+
+## Assemblage et installation
+
+Le dépôt contient le code propre à EZpex. Le terrain de navigation, la base de quêtes, les guides et le planificateur de voyages viennent de l'addon **Polestar**. L'assemblage les extrait d'une installation locale de Polestar, déjà présente dans le dossier `AddOns` du jeu.
+
+Il faut Python 3 et Lua 5.3 ou plus récent.
+
+```sh
+# Assemble les quatre addons dans un dossier vide, hors du dossier AddOns
+python3 spike/nav/package.py /chemin/vers/build
+
+# Ou, si Polestar est installé ailleurs
+python3 spike/nav/package.py /chemin/vers/build --addons "/chemin/vers/AddOns"
+```
+
+Le dossier produit contient `EZpex`, `EZpex_Guides`, `EZpex_Nav_EK` et `EZpex_Nav_Kalimdor`. Copie-les dans `/Applications/World of Warcraft/_forever_/Interface/AddOns`. Les modules EZpex sont autonomes en jeu.
+
+Après l'ajout de nouveaux fichiers, en particulier les textures de `media/`, relance complètement le jeu : `/reload` ne charge pas les nouveaux fichiers.
+
+## Tests
+
+Les tests tournent hors du jeu, avec des doublures de l'API WoW. Lance-les depuis la racine du dépôt.
+
+```sh
+# Modules isolés
+lua spike/nav/style_test.lua
+lua spike/nav/arrow_test.lua
+lua spike/nav/minimap_test.lua
+lua spike/nav/client_test.lua
+lua spike/nav/minimap_button_test.lua
+lua spike/nav/tracker_drag_test.lua
+
+# Sur un assemblage complet, avec les vraies données
+lua spike/nav/installed_test.lua /chemin/vers/build
+lua spike/nav/journal_test.lua /chemin/vers/build/EZpex
+lua spike/nav/guide_test.lua /chemin/vers/build
+lua spike/nav/test_travel.lua /chemin/vers/build/EZpex
+```
+
+## Organisation
+
+| Fichier | Rôle |
+| --- | --- |
+| `spike/nav/client.lua` | Événements du jeu, préférences, plan de quêtes et trajet partagé, carte du monde |
+| `spike/nav/navigation.lua` | Recherche de chemin et suivi de la progression sur le trajet |
+| `spike/nav/journal.lua` | Plan du mode Libre à partir du journal de quêtes |
+| `spike/nav/guide.lua` | Plan du mode Guide |
+| `spike/nav/travel.lua` | Trajets entre zones : pierre de foyer, vols, bateaux |
+| `spike/nav/tracker.lua` | Suivi à l'écran, fenêtre de réglages, bulle de la minicarte |
+| `spike/nav/minimap.lua` | Tracé sur la minicarte |
+| `spike/nav/style.lua` | Les six styles de tracé et les marques de destination |
+| `spike/nav/arrow.lua` | Flèche de direction et distance restante |
+| `spike/nav/media_data.py` | Génère les textures TGA à l'assemblage |
+| `spike/nav/package.py` | Assemble les addons depuis Polestar |
+| `.superpowers/brainstorm/` | Maquettes : suivi et GPS, planche des styles de tracé |
+
+## Licences
+
+Les addons assemblés incluent du code et des données de Polestar, sous GPL-3.0, avec leurs licences et crédits. `package.py` copie ces fichiers dans chaque module.
