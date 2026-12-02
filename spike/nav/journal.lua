@@ -473,3 +473,51 @@ function ns.JournalPlan(player, gap)
     end
     return route, nil, readyPoints
 end
+
+-- /ezpex diag: what the client reports for each held quest, what EZpex
+-- concludes from it, and the resulting order of stops. Kept in the saved
+-- variables so a bug seen in game can be read back after a /reload.
+function ns.JournalDiagnostics(player, gap)
+    loadNames()
+    local api = C_QuestLog
+    local out = {time = read(date, "%Y-%m-%d %H:%M:%S"), level = read(UnitLevel, "player"), gap = gap, quests = {},
+        player = player and {map = player.map, x = player.x, y = player.y, uiMapID = player.uiMapID}}
+    if not (api and api.GetNumQuestLogEntries and api.GetInfo) then return out end
+    local ctx = {steps = {}, entities = {}, liveBounds = {}, mapQuests = {}, maxLevel = math.huge}
+    for i = 1, read(api.GetNumQuestLogEntries) or 0 do
+        local info = read(api.GetInfo, i)
+        local id = info and public(info.questID)
+        if type(id) == "number" and id > 0 and not isSet(public(info.isHeader)) then
+            local record = db.quests[id]
+            local lines = read(api.GetQuestObjectives, id)
+            local q = {id = id, title = public(info.title), level = public(info.level),
+                isComplete = public(info.isComplete), hidden = public(info.isHidden),
+                readyForTurnIn = read(api.ReadyForTurnIn, id), apiComplete = read(api.IsComplete, id),
+                failed = read(api.IsFailed, id), objectiveCount = read(api.GetNumQuestObjectives, id),
+                known = record ~= nil, ready = readyToHandIn(id, info, lines, record), lines = {}}
+            for _, line in ipairs(lines or {}) do
+                q.lines[#q.lines + 1] = {type = public(line.type), text = public(line.text),
+                    finished = public(line.finished), have = public(line.numFulfilled),
+                    need = public(line.numRequired), object = public(line.objectID)}
+            end
+            if record then
+                q.enders, q.goals = record[3], #(record[4] or {})
+                local closest
+                for _, p in ipairs(entityPoints(record[3] or {}, ctx)) do
+                    if player and p.map == player.map then
+                        local d = math.sqrt((p.x - player.x)^2 + (p.y - player.y)^2)
+                        if not closest or d < closest then closest = d end
+                    end
+                end
+                q.handinDistance = closest and math.floor(closest + .5)
+            end
+            out.quests[#out.quests + 1] = q
+        end
+    end
+    out.route = {}
+    for i, s in ipairs(ns.JournalPlan(player, gap)) do
+        out.route[i] = {kind = s.kind, quest = s.questID, title = s.title, ready = s.readyToTurnIn,
+            localTurnIn = s.localTurnIn, x = s.point and s.point.x, y = s.point and s.point.y}
+    end
+    return out
+end

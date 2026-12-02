@@ -5,6 +5,7 @@ local _, ns = ...
 local T = {}
 
 T.enUS = {
+    DIAG = "Diagnostic saved (%d quests). Type /reload to write it to disk.",
     MODE_FREE = "Free", MODE_GUIDE = "Guide", MODE_GPS = "GPS",
     DETOUR = "Detour plotted. Click “Resume quests” in the tracker to come back.",
     RESUME = "Resume quests",
@@ -52,6 +53,7 @@ T.enUS = {
 }
 
 T.frFR = {
+    DIAG = "Diagnostic enregistré (%d quêtes). Tape /reload pour l'écrire sur le disque.",
     MODE_FREE = "Libre", MODE_GUIDE = "Guide", MODE_GPS = "GPS",
     DETOUR = "Détour tracé. Clique sur « Reprendre les quêtes » dans le suivi pour revenir.",
     RESUME = "Reprendre les quêtes",
@@ -99,6 +101,7 @@ T.frFR = {
 }
 
 T.deDE = {
+    DIAG = "Diagnose gespeichert (%d Quests). Gib /reload ein, um sie auf die Festplatte zu schreiben.",
     MODE_FREE = "Frei", MODE_GUIDE = "Guide", MODE_GPS = "GPS",
     DETOUR = "Umweg eingezeichnet. Klicke im Tracker auf „Quests fortsetzen“, um zurückzukehren.",
     RESUME = "Quests fortsetzen",
@@ -147,6 +150,7 @@ T.deDE = {
 }
 
 T.esES = {
+    DIAG = "Diagnóstico guardado (%d misiones). Escribe /reload para guardarlo en el disco.",
     MODE_FREE = "Libre", MODE_GUIDE = "Guía", MODE_GPS = "GPS",
     DETOUR = "Desvío trazado. Haz clic en «Reanudar misiones» en el seguimiento para volver.",
     RESUME = "Reanudar misiones",
@@ -204,6 +208,7 @@ T.esMX = setmetatable({
 }, {__index = T.esES})
 
 T.ptBR = {
+    DIAG = "Diagnóstico salvo (%d missões). Digite /reload para gravá-lo no disco.",
     MODE_FREE = "Livre", MODE_GUIDE = "Guia", MODE_GPS = "GPS",
     DETOUR = "Desvio traçado. Clique em “Retomar missões” no rastreador para voltar.",
     RESUME = "Retomar missões",
@@ -251,6 +256,7 @@ T.ptBR = {
 }
 
 T.ruRU = {
+    DIAG = "Диагностика сохранена (заданий: %d). Введите /reload, чтобы записать ее на диск.",
     MODE_FREE = "Свободный", MODE_GUIDE = "Гайд", MODE_GPS = "GPS",
     DETOUR = "Обход проложен. Нажмите «Вернуться к заданиям» в списке, чтобы вернуться.",
     RESUME = "Вернуться к заданиям",
@@ -298,6 +304,7 @@ T.ruRU = {
 }
 
 T.koKR = {
+    DIAG = "진단을 저장했습니다(퀘스트 %d개). 디스크에 기록하려면 /reload를 입력하세요.",
     MODE_FREE = "자유", MODE_GUIDE = "가이드", MODE_GPS = "GPS",
     DETOUR = "우회 경로를 표시했습니다. 돌아가려면 추적기에서 \"퀘스트 재개\"를 클릭하세요.",
     RESUME = "퀘스트 재개",
@@ -345,6 +352,7 @@ T.koKR = {
 }
 
 T.zhCN = {
+    DIAG = "诊断已保存（%d 个任务）。输入 /reload 写入磁盘。",
     MODE_FREE = "自由", MODE_GUIDE = "指南", MODE_GPS = "GPS",
     DETOUR = "已绘制绕行路线。点击追踪器中的“继续任务”即可返回。",
     RESUME = "继续任务",
@@ -392,6 +400,7 @@ T.zhCN = {
 }
 
 T.zhTW = {
+    DIAG = "診斷已儲存（%d 個任務）。輸入 /reload 寫入磁碟。",
     MODE_FREE = "自由", MODE_GUIDE = "指南", MODE_GPS = "GPS",
     DETOUR = "已繪製繞行路線。點擊追蹤器中的「繼續任務」即可返回。",
     RESUME = "繼續任務",

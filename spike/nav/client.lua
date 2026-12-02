@@ -209,9 +209,12 @@ local function refreshTravel(force)
     drawMap()
 end
 
+-- For /ezpex diag: when the plan was last computed and the recent events.
+local plannedAt, recentEvents = nil, {}
 local function refreshPlan(force)
     if not db then return end
     dirty,planAge=false,0
+    plannedAt=read(GetTime)
     local steps, message
     if db.mode=="Guide" then
         readyPoints=nil
@@ -336,6 +339,8 @@ driver:SetScript("OnEvent",function(_,event,...)
     end
     if not nav then return end
     if event=="UNIT_SPELLCAST_SUCCEEDED" and (...)~="player" then return end
+    table.insert(recentEvents,1,{event=event,time=read(GetTime)})
+    recentEvents[13]=nil
     if ns.TravelEvent then ns.TravelEvent(event,playerPosition(),db.travel,...) end
     if ns.GuideEvent then ns.GuideEvent(event,db.guide,...) end
     if event=="PLAYER_ENTERING_WORLD" then refreshPlan(true)
@@ -385,6 +390,18 @@ local function command(input)
     elseif cmd=="suivant" or cmd=="next" then ns.MoveGuide(1)
     elseif cmd=="precedent" or cmd=="précédent" or cmd=="previous" or cmd=="prev" then ns.MoveGuide(-1)
     elseif cmd=="fleche" or cmd=="flèche" or cmd=="arrow" then ns.SetArrow(not db.arrow)
+    elseif cmd=="diag" then
+        -- Keep the step shown on screen before recomputing: a stale plan only
+        -- shows as a difference between the two.
+        local now=read(GetTime)
+        local shown=current and {title=current.title,quest=current.questID,kind=current.kind,
+            ready=current.readyToTurnIn} or nil
+        db.diag=ns.JournalDiagnostics(playerPosition(),db.gap)
+        db.diag.shown,db.diag.mode,db.diag.manual=shown,db.mode,manual~=nil
+        db.diag.planAge=plannedAt and now and now-plannedAt
+        db.diag.events={}
+        for i,e in ipairs(recentEvents) do db.diag.events[i]={event=e.event,ago=now and e.time and now-e.time} end
+        notice(L.DIAG:format(#db.diag.quests))
     else ns.ToggleOptions() end
 end
 SlashCmdList.EZPEX=command

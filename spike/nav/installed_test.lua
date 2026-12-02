@@ -175,6 +175,13 @@ assert(env.EZpexCharacter.arrow and env.EZpexArrowFrame and env.EZpexArrowFrame:
 ns.SetArrow(false)
 driver.scripts.OnUpdate(driver,1/60)
 assert(not env.EZpexArrowFrame:IsShown(),"switching the arrow off hides it")
+env.SlashCmdList.EZPEX("diag")
+local diag=env.EZpexCharacter.diag
+assert(diag and #diag.quests>0 and diag.route and diag.player,
+    "the diagnostic keeps the quest log, its conclusions and the route")
+for _,q in ipairs(diag.quests) do assert(q.id and q.ready~=nil and q.lines,"diagnostic quest fields") end
+assert(diag.shown and diag.shown.title and type(diag.planAge)=="number" and #diag.events>0 and diag.mode,
+    "the diagnostic keeps the step on screen, the plan's age and the recent events")
 -- Follow both hand-ins on real terrain before starting the hunt outside town.
 local held = {{questID=56},{questID=96139},{questID=93,isComplete=true},row}
 env.C_QuestLog.GetNumQuestLogEntries=function() return #held,#held end
