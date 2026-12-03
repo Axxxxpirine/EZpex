@@ -66,12 +66,14 @@ lua spike/nav/minimap_test.lua
 lua spike/nav/client_test.lua
 lua spike/nav/minimap_button_test.lua
 lua spike/nav/tracker_drag_test.lua
+lua spike/nav/floor_test.lua
 
 # Sur un assemblage complet, avec les vraies données
 lua spike/nav/installed_test.lua /chemin/vers/build
 lua spike/nav/journal_test.lua /chemin/vers/build/EZpex
 lua spike/nav/guide_test.lua /chemin/vers/build
 lua spike/nav/test_travel.lua /chemin/vers/build/EZpex
+lua spike/nav/floor_test.lua /chemin/vers/build
 
 lua spike/nav/language_test.lua /chemin/vers/build
 

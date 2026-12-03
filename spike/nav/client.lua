@@ -34,11 +34,20 @@ local function playerWorldCoordinates()
     if point then return point.x, point.y, nil, point.map, mapID end
 end
 
+local floorFollower = ns.NewFloorFollower and ns.Path and ns.Path.SurfacesAt
+    and ns.NewFloorFollower(function(...) return read(ns.Path.SurfacesAt, ...) end)
+
 local function playerPosition()
     local x, y, z, map, mapID = playerWorldCoordinates()
     if not x then return end
-    -- Forever can supply zero as a placeholder height.
-    return {map = map, x = x, y = y, z = z ~= 0 and z or nil,
+    -- Forever supplies zero as a placeholder height: follow the floor instead.
+    local floors
+    if z == 0 then z = nil end
+    if not z and floorFollower then
+        floorFollower:update(map, x, y)
+        z, floors = floorFollower:height()
+    end
+    return {map = map, x = x, y = y, z = z, floors = floors,
         uiMapID = mapID or read(C_Map.GetBestMapForUnit, "player")}
 end
 

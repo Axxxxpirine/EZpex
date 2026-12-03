@@ -123,8 +123,78 @@ local function newWalkProgress(points)
     return walk
 end
 
+-- The client gives no player height (UnitPosition's is a placeholder 0). A walk
+-- from a point without one starts on whichever surface under it is cheapest, and
+-- in a capital that is often the ground the city was built over: buried under
+-- the streets and the keep, it has no walls, so the line crossed the buildings
+-- (Stormwind, 03.12.2026). Follow the floor under the player instead, as
+-- Polestar's walker did: a cell with one surface settles it, then each sample
+-- keeps the surface nearest the last height while the step is walkable.
+local JUMP = 30   -- yd between samples: hearth, landing, teleport, the floor is unknown again
+local SAME = 3    -- yd of height change always allowed between two samples
+local SLOPE = 1.5 -- extra yd of height per yd walked (stairs, ramps)
+local HOLD = 16   -- yd walked over a hole at the floor's height before giving it up
+
+local function newFloorFollower(surfacesAt)
+    local follower = {}
+    local z, lastX, lastY, lastMap, held = nil, nil, nil, nil, 0
+    local out, areas, candidates = {}, {}, {}
+
+    function follower:update(map, x, y)
+        if not (map and x and y) then return end
+        local moved = lastMap == map and lastX and math.sqrt((x-lastX)^2 + (y-lastY)^2)
+        lastX, lastY, lastMap = x, y, map
+        if not moved or moved > JUMP then z, held = nil, 0 end
+        local n = surfacesAt(map, x, y, out, areas)
+        if not n then return end -- the cluster is still loading: keep the last floor
+        -- Ground outside any building, under a surface that belongs to one, is
+        -- the buried terrain of a city (or the ground under a bridge).
+        local top
+        for i = 1, n do
+            if (areas[i] or 0) > 0 and (not top or out[i] > top) then top = out[i] end
+        end
+        for i = #candidates, 1, -1 do candidates[i] = nil end
+        for i = 1, n do
+            local indoor = math.floor((out[-i] or 0) / 2) % 2 == 1
+            if not (top and out[i] < top and (areas[i] or 0) == 0 and not indoor) then
+                candidates[#candidates + 1] = out[i]
+            end
+        end
+        if z then
+            -- A building's floor wins over the buried ground when both are in reach.
+            local reach, best = SAME + SLOPE * (moved or 0)
+            for _, h in ipairs(candidates) do
+                if math.abs(h - z) <= reach and (not best or math.abs(h - z) < math.abs(best - z)) then best = h end
+            end
+            for i = 1, n do
+                if not best or math.abs(out[i] - z) < math.abs(best - z) then best = out[i] end
+            end
+            if best and math.abs(best - z) <= reach then
+                z, held = best, 0
+            else
+                held = held + (moved or 0)
+                if held > HOLD then z, held = nil, 0 end
+            end
+        end
+        if not z and #candidates == 1 then z = candidates[1] end
+    end
+
+    -- The followed height, or nil with the surfaces the player may stand on.
+    function follower:height()
+        if z then return z end
+        if #candidates > 0 then
+            local floors = {}
+            for i, h in ipairs(candidates) do floors[i] = h end
+            return nil, floors
+        end
+    end
+
+    return follower
+end
+
 if namespace then
     namespace.NewNavigation = newNavigation
     namespace.NewWalkProgress = newWalkProgress
+    namespace.NewFloorFollower = newFloorFollower
 end
 return newNavigation
