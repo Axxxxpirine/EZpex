@@ -182,4 +182,31 @@ for i, id in ipairs(ids) do
 end
 route = ns.JournalPlan({map=0,x=10,y=0},2)
 assert(route[1].point.x == 0 and route[2].point.x == 12 and route[3].point.x == 50)
+
+-- Darkshire, 03.12.2026, positions relative to the character (north, west):
+-- ghouls 160 yards away (Totem, hand-in in town), a bronze tube 5000 yards
+-- north whose recipient is also in town, and two ready deliveries to the west
+-- and north. Over the whole tour, hunting the ghouls on the way back looks
+-- shorter, but the player is next to them now.
+db.frames[2] = {0,0,10000,0,10000}
+local function npc(id, north, west)
+    db.entities[id] = {"PNJ " .. id, ("2,0,%s,%s"):format(west / 100, north / 100)}
+end
+local totem, tube, juice, book = 700011, 700012, 700013, 700014
+npc(800001, 151, -49); npc(800002, -22, -19); npc(800003, 5011, 529); npc(800004, -70, -130)
+npc(800005, 229, 1269); npc(800006, 2165, 1576)
+db.quests[totem] = {"Totem", 10, {800002}, {{1, 800001, 10}}}
+db.quests[tube] = {"Tube", 10, {800004}, {{1, 800003, 1}}}
+db.quests[juice] = {"Suc", 10, {800005}, {}}
+db.quests[book] = {"Livre", 10, {800006}, {}}
+objects[totem] = {{type="monster", objectID=800001, numFulfilled=0, numRequired=10}}
+objects[tube] = {{type="monster", objectID=800003, numFulfilled=0, numRequired=1}}
+objects[juice], objects[book] = {}, {}
+ready[juice], ready[book] = true, true
+rows = {quest(juice), quest(book), quest(tube), quest(totem)}
+route = ns.JournalPlan({map=0,x=0,y=0},2)
+assert(route[1].questID == totem and route[1].kind == "objective"
+    and route[2].questID == totem and route[2].kind == "turnin",
+    ("nearby hunt deferred behind a long trip: %s, %s"):format(route[1].title, route[2].title))
+assert(#route == 6 and route[6].questID == tube and route[6].kind == "turnin")
 print("Journal vérifié : seuil, livraisons, progression, cibles, coordonnées, précédences et ordre de la tournée.")

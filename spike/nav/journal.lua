@@ -407,8 +407,9 @@ end
 -- Finish the hand-ins in the player's immediate vicinity before optimising
 -- the rest of the trip. Use a fixed radius from the player so a chain of
 -- close recipients cannot pull a distant town into the local group.
-local function nearby(player, p)
-    return player and p.map == player.map and (p.x-player.x)^2 + (p.y-player.y)^2 <= 150^2
+local function nearby(player, p, radius)
+    radius = radius or 150
+    return player and p.map == player.map and (p.x-player.x)^2 + (p.y-player.y)^2 <= radius^2
 end
 
 function ns.HasNearbyTurnIn(player, points)
@@ -418,8 +419,39 @@ function ns.HasNearbyTurnIn(player, points)
     return false
 end
 
-local function orderStops(steps, player)
+-- Work around the character comes before a long trip. Over the whole tour,
+-- leaving it for later can look shorter when the route comes back anyway
+-- (for instance to hand in another quest in the same town), but that return
+-- is far off and uncertain, while the player is here now. The nearest-first
+-- stops within this radius are ordered among themselves, then the rest.
+local NEIGHBOURHOOD = 400
+
+-- Clear the marks of a previous greedy pass over these steps.
+local function unmark(steps)
+    for _, step in ipairs(steps) do step.used, step.point, step.batch.remaining = nil, nil, 0 end
+    for _, step in ipairs(steps) do
+        if step.kind == "objective" then step.batch.remaining = step.batch.remaining + 1 end
+    end
+end
+
+local function orderStops(steps, player, home)
     local route = greedy(steps, player)
+    local n = 0
+    while home and route[n+1] and route[n+1].point and nearby(home, route[n+1].point, NEIGHBOURHOOD) do
+        n = n + 1
+    end
+    if n > 0 and n < #route then
+        local here, rest = {}, {}
+        for i, step in ipairs(route) do
+            local group = i <= n and here or rest
+            group[#group+1] = step
+        end
+        unmark(here)
+        route = orderStops(here, player)
+        unmark(rest)
+        for _, step in ipairs(orderStops(rest, route[#route].point or player)) do route[#route+1] = step end
+        return route
+    end
     shorten(route, player)
     refineSpawns(route, player)
     return route
@@ -464,7 +496,7 @@ function ns.JournalPlan(player, gap)
     end
     local route = orderStops(localStops, player)
     local last = route[#route]
-    for _, step in ipairs(orderStops(otherStops, last and last.point or player)) do
+    for _, step in ipairs(orderStops(otherStops, last and last.point or player, player)) do
         route[#route+1] = step
     end
     for _, step in ipairs(route) do
