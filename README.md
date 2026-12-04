@@ -97,3 +97,5 @@ lua spike/nav/glyph_test.lua /chemin/vers/build
 ## Licences
 
 Les addons assemblés incluent du code et des données de Polestar, sous GPL-3.0, avec leurs licences et crédits. `package.py` copie ces fichiers dans chaque module.
+
+Le code d'EZpex est sous licence GNU GPL-3.0 (fichier `LICENSE`). Le dépôt ne contient pas les données de Polestar : l'assemblage les extrait d'une installation locale. Version publiée : [EZpex sur CurseForge](https://www.curseforge.com/wow/addons/ezpex).
