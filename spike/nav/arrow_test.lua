@@ -46,7 +46,14 @@ assert(arrow.color[1] > .9, "facing away warms the arrow to orange")
 facing = 0
 walk.head.x, walk.head.y, walk.nextIndex = 30, 30, 3
 ns.UpdateArrow(walk, nil, .2)
-assert(distance.text == "10 m" and near(arrow.angle, math.pi / 2), "after the bend, point west (left)")
+assert(distance.text == "10 m" and arrow.angle > .5 and arrow.angle < 1.4,
+    "a new bearing eases in instead of jumping: " .. arrow.angle)
+for _ = 1, 60 do ns.UpdateArrow(walk, nil, 1/60) end
+assert(math.abs(arrow.angle - math.pi / 2) < 1e-3, "after the bend, point west (left)")
+facing = math.pi / 4
+ns.UpdateArrow(walk, nil, 1/60)
+assert(math.abs(arrow.angle - math.pi / 4) < 1e-3, "turning the camera stays immediate")
+facing = 0
 walk.head.y = 38
 ns.UpdateArrow(walk, nil, .2)
 assert(distance.text == "Arrivé" and not arrow.shown, "arrival replaces the arrow")

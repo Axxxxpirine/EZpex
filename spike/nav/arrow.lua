@@ -8,6 +8,11 @@ local AHEAD, BEHIND = {.36, .93, 1}, {1, .62, .25}
 
 local frame, arrow, distance, caption
 local aimX, aimY, remaining, scanned, age = nil, nil, 0, nil, 0
+-- The aim point jumps a little at each rescan, especially in bends. The
+-- route's bearing eases towards it (time constant in seconds); turning the
+-- camera stays immediate since the facing is applied afterwards.
+local SMOOTHING, bearing = .15, nil
+local function wrap(a) return (a + math.pi) % (2 * math.pi) - math.pi end
 
 local function public(value)
     if issecretvalue and issecretvalue(value) then return nil end
@@ -104,7 +109,7 @@ end
 function ns.UpdateArrow(walk, label, dt)
     if not walk or not walk.visible or not walk.head.x then
         if frame then frame:Hide() end
-        scanned = nil
+        scanned, bearing = nil, nil
         return
     end
     if not frame then build() end
@@ -125,10 +130,14 @@ function ns.UpdateArrow(walk, label, dt)
     local head = walk.head
     if not facing or (aimX == head.x and aimY == head.y) then
         arrow:Hide()
+        bearing = nil
         return
     end
     -- World x grows northward and y westward; facing turns counterclockwise from north.
-    local turn = atan2(aimY - head.y, aimX - head.x) - facing
+    local target = atan2(aimY - head.y, aimX - head.x)
+    if not bearing then bearing = target
+    else bearing = wrap(bearing + wrap(target - bearing) * (1 - math.exp(-(dt or 0) / SMOOTHING))) end
+    local turn = bearing - facing
     arrow:SetRotation(turn)
     -- Turquoise when heading the right way, warming to orange when facing away.
     local off = math.abs((turn + math.pi) % (2 * math.pi) - math.pi) / math.pi
