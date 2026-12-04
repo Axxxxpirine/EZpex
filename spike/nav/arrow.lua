@@ -37,6 +37,10 @@ local function scan(walk)
     return ax or px, ay or py, total
 end
 
+-- Shared with the public API (EZpexAPI) so another addon can draw the same arrow.
+ns.ArrowScan, ns.ARROW_ARRIVED = scan, ARRIVED
+ns.ArrowColors = {ahead = AHEAD, behind = BEHIND}
+
 local function place(position)
     frame:ClearAllPoints()
     if type(position) == "table" and type(position.x) == "number" and type(position.y) == "number"

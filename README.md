@@ -31,6 +31,36 @@ EZpex suit automatiquement la langue du client de jeu. Il gère 10 langues : ang
 
 Les mots anglais fonctionnent aussi, quelle que soit la langue du client : `resume`, `arrow`.
 
+## API pour les autres addons
+
+Depuis la version 0.3.1, EZpex publie une table globale en lecture seule, `EZpexAPI`, pour qu'un autre addon affiche son guidage, par exemple dans sa propre flèche. Les coordonnées et les distances sont en unités du monde (yards, comme `UnitPosition` : x vers le nord, y vers l'ouest).
+
+```lua
+if EZpexAPI and EZpexAPI.version >= 1 then
+    local g = EZpexAPI.Guide()
+    if g and g.aimX then
+        local angle = math.atan2(g.aimY - g.headY, g.aimX - g.headX) - GetPlayerFacing()
+        -- tourner la flèche de `angle`, afficher g.remaining et g.label
+    end
+end
+```
+
+| Champ | Contenu |
+| --- | --- |
+| `version` | Numéro de l'API (1) |
+| `Guide()` | `nil` sans destination, sinon une nouvelle table (voir ci-dessous). Fonctionne que la flèche d'EZpex soit affichée ou non. Prévu pour être appelé jusqu'à une dizaine de fois par seconde |
+| `SetArrowHost(nom)` | Un autre addon affiche la flèche : EZpex masque la sienne (le suivi et les tracés restent). `SetArrowHost(nil)` rend la main. Rien n'est mémorisé : à rappeler après chaque `/reload` |
+| `GetArrowHost()` | Nom de l'addon hôte, ou `nil` |
+| `colors` | Couleurs de la flèche d'EZpex : `ahead` (dans la bonne direction) et `behind` (dos au chemin), en `{r, g, b}` |
+
+La table renvoyée par `Guide()` contient toujours `mode` (`"quest"` ou `"manual"` pour un point posé par Maj-clic), `label` (titre de l'étape), `detail` (instruction de voyage, erreur de trajet ou détail de l'étape), `nextTitle` (étape suivante), `searching` (calcul en cours), `offPath` (le joueur a quitté le chemin) et `arrived`. Tant qu'un chemin à pied existe, elle donne aussi `map`, `headX` et `headY` (position du joueur sur le chemin), `remaining` (distance à pied restante) et `aimX` et `aimY` (point visé quelques yards plus loin sur le chemin, `nil` tout au bout). En vol ou en bateau, il n'y a pas de chemin à pied : l'étape et l'instruction de voyage restent fournies, sans `aimX`.
+
+Deux événements passent par `EventRegistry` : `EZpex.StepChanged` (arguments : titre, mode) quand la destination change, et `EZpex.Arrived` (mêmes arguments) une seule fois par étape, à l'arrivée. L'arrivée au bout d'un trajet de voyage (maître de vol, bateau) ne compte pas.
+
+```lua
+EventRegistry:RegisterCallback("EZpex.Arrived", function(_, label, mode) print("Arrivé : " .. label) end, monAddon)
+```
+
 ## Assemblage et installation
 
 Le dépôt contient le code propre à EZpex. Le terrain de navigation, la base de quêtes et le planificateur de voyages viennent de l'addon **Polestar**. L'assemblage les extrait d'une installation locale de Polestar, déjà présente dans le dossier `AddOns` du jeu.
@@ -60,6 +90,7 @@ lua spike/nav/locale_test.lua
 lua spike/nav/arrow_test.lua
 lua spike/nav/minimap_test.lua
 lua spike/nav/client_test.lua
+lua spike/nav/api_test.lua
 lua spike/nav/minimap_button_test.lua
 lua spike/nav/tracker_drag_test.lua
 lua spike/nav/floor_test.lua

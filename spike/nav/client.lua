@@ -138,6 +138,8 @@ local walkTarget, activeKey, travelText, routeError, lastAttempt
 local dirty, planAge, travelAge, drawAge = true, 0, 0, 0
 local retry = false
 local searching, replacingDeviation, offPathAge = false, false, 0
+-- Public API: another addon showing the arrow (never saved), last step announced, arrival announced.
+local arrowHost, announcedStep, arrivedStep
 
 local L = ns.L
 local function notice(message) print("|cffffce75EZpex|r — " .. message) end
@@ -342,11 +344,12 @@ driver:SetScript("OnUpdate",function(_,dt)
     if walk and walk.visible and walk.offPath then offPathAge=offPathAge+dt else offPathAge=0 end
     ns.UpdateMinimap(walk, manual ~= nil)
     if ns.UpdateArrow then
-        ns.UpdateArrow(db.arrow and walk or nil, manual and L.MARKED or (current and current.title), dt)
+        ns.UpdateArrow(db.arrow and not arrowHost and walk or nil, manual and L.MARKED or (current and current.title), dt)
     end
     planAge,travelAge,drawAge=planAge+dt,travelAge+dt,drawAge+dt
     if drawAge<0.25 then return end
     drawAge=0
+    if ns.AnnounceGuide then ns.AnnounceGuide() end
     local pos=playerPosition()
     if manual and squared(manual,pos)<=8^2 then
         local endpoint=route and route[#route]
@@ -386,3 +389,75 @@ local function command(input)
     else ns.ToggleOptions() end
 end
 SlashCmdList.EZPEX=command
+
+-- Public read-only API for other addons (Dropamine shows the arrow in its own
+-- widget). Coordinates and distances are world units, as UnitPosition returns.
+local function trigger(event, ...)
+    local registry = EventRegistry
+    if type(registry) == "table" and registry.TriggerEvent then pcall(registry.TriggerEvent, registry, event, ...) end
+end
+
+local function guide()
+    if not db then return end
+    local step = manual or current
+    if not step then return end
+    local state = {
+        mode = manual and "manual" or "quest",
+        label = manual and L.MARKED or current.title,
+        detail = routeError or travelText or (not manual and current.detail) or nil,
+        nextTitle = manual and (current and current.title) or (following and following.title) or nil,
+        searching = searching,
+        offPath = false, arrived = false,
+    }
+    local path = walk and walk.visible and walk.head and walk.head.x and walk or nil
+    if path and ns.ArrowScan then
+        local head = path.head
+        local aimX, aimY, remaining = ns.ArrowScan(path)
+        state.map, state.headX, state.headY = head.map, head.x, head.y
+        state.remaining, state.offPath = remaining, path.offPath == true
+        -- At the end of the route there is nothing left to aim at.
+        if aimX ~= head.x or aimY ~= head.y then state.aimX, state.aimY = aimX, aimY end
+        -- A travel leg (flight master, boat) only ends the walk, not the step.
+        state.arrived = not travelText and remaining < (ns.ARROW_ARRIVED or 4)
+    end
+    return state
+end
+
+-- Announce step changes and arrivals four times per second.
+function ns.AnnounceGuide()
+    local key = manual or (current and current.key) or nil
+    if key ~= announcedStep then
+        announcedStep, arrivedStep = key, nil
+        local state = guide()
+        trigger("EZpex.StepChanged", state and state.label, state and state.mode)
+    end
+    if key and key ~= arrivedStep then
+        local state = guide()
+        if state and state.arrived then
+            arrivedStep = key
+            trigger("EZpex.Arrived", state.label, state.mode)
+        end
+    end
+end
+
+EZpexAPI = {
+    version = 1,
+    -- Guide(): nil without a destination, otherwise a new table:
+    -- mode ("quest" or "manual"), label, detail, nextTitle, searching, offPath, arrived,
+    -- and while a walking route exists: map, headX, headY, remaining, aimX, aimY
+    -- (aim point a few yards further along the route; nil at its very end).
+    -- Works whether or not EZpex shows its own arrow.
+    Guide = function()
+        local ok, state = pcall(guide)
+        if ok then return state end
+    end,
+    -- SetArrowHost("Name") hides the EZpex arrow while another addon shows it;
+    -- SetArrowHost(nil) gives it back. Not saved: call it again after each reload.
+    SetArrowHost = function(name)
+        arrowHost = type(name) == "string" and name ~= "" and name or nil
+    end,
+    GetArrowHost = function() return arrowHost end,
+    -- EZpex colours for an arrow facing the route (ahead) or turned away (behind).
+    colors = {},
+}
+for key, rgb in pairs(ns.ArrowColors or {}) do EZpexAPI.colors[key] = {rgb[1], rgb[2], rgb[3]} end
