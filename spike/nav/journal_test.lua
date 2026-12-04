@@ -209,4 +209,18 @@ assert(route[1].questID == totem and route[1].kind == "objective"
     and route[2].questID == totem and route[2].kind == "turnin",
     ("nearby hunt deferred behind a long trip: %s, %s"):format(route[1].title, route[2].title))
 assert(#route == 6 and route[6].questID == tube and route[6].kind == "turnin")
+
+-- Arnaud, 04.12.2026: unchecking quests in the tracker focuses the route on
+-- the ones still tracked, hand-ins included. With none tracked, all count.
+local watched = {[totem] = true, [juice] = true}
+C_QuestLog.GetQuestWatchType = function(id) if watched[id] then return 0 end end
+route = ns.JournalPlan({map=0,x=0,y=0},2)
+assert(#route == 3 and countQuest(route, totem) == 2 and countQuest(route, juice) == 1,
+    "untracked quests must leave the route")
+watched = {[tube] = true}
+route = ns.JournalPlan({map=0,x=0,y=0},2)
+assert(#route == 2 and route[1].questID == tube and route[2].questID == tube, "only the tracked tube")
+watched = {}
+assert(#ns.JournalPlan({map=0,x=0,y=0},2) == 6, "no tracked quest: every held quest counts")
+C_QuestLog.GetQuestWatchType = nil
 print("Journal vérifié : seuil, livraisons, progression, cibles, coordonnées, précédences et ordre de la tournée.")

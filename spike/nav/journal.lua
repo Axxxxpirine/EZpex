@@ -457,6 +457,33 @@ local function orderStops(steps, player, home)
     return route
 end
 
+-- Is this quest in the objective tracker? nil when the client can't tell.
+local function isWatched(api, id, index)
+    if api.GetQuestWatchType then
+        local ok, kind = pcall(api.GetQuestWatchType, id)
+        if ok then return public(kind) ~= nil end
+    elseif IsQuestWatched then
+        local ok, watched = pcall(IsQuestWatched, index)
+        if ok then return isSet(public(watched)) end
+    end
+end
+
+-- The player focuses the route by unchecking quests in the tracker (or in
+-- Questie, which keeps the native watch list in step): only the quests still
+-- tracked count. With none tracked, for instance with auto-tracking off,
+-- every held quest counts as before.
+local function trackedQuests(api, count)
+    local tracked, any = {}, false
+    for i = 1, count do
+        local info = read(api.GetInfo, i)
+        local id = info and public(info.questID)
+        if type(id) == "number" and id > 0 and not isSet(public(info.isHeader)) and isWatched(api, id, i) then
+            tracked[id], any = true, true
+        end
+    end
+    return any and tracked or nil
+end
+
 function ns.JournalPlan(player, gap)
     loadNames()
     local api = C_QuestLog
@@ -467,11 +494,14 @@ function ns.JournalPlan(player, gap)
     local ctx = {steps = {}, entities = {}, liveBounds = {}, mapQuests = {},
         maxLevel = (level and level > 0) and level + math.max(0, tonumber(gap) or 2) or math.huge}
     local deferred, seen = 0, {}
-    for i = 1, read(api.GetNumQuestLogEntries) or 0 do
+    local count = read(api.GetNumQuestLogEntries) or 0
+    local tracked = trackedQuests(api, count)
+    for i = 1, count do
         local info = read(api.GetInfo, i)
         local id = info and public(info.questID)
         if type(id) == "number" and id > 0 and not seen[id] and not isSet(public(info.isHeader))
-            and not isSet(public(info.isHidden)) and not isSet(read(api.IsFailed, id)) then
+            and not isSet(public(info.isHidden)) and not isSet(read(api.IsFailed, id))
+            and (not tracked or tracked[id]) then
             seen[id] = true
             if not questActions(ctx, info, id) then deferred = deferred + 1 end
         end
@@ -526,6 +556,7 @@ function ns.JournalDiagnostics(player, gap)
                 isComplete = public(info.isComplete), hidden = public(info.isHidden),
                 readyForTurnIn = read(api.ReadyForTurnIn, id), apiComplete = read(api.IsComplete, id),
                 failed = read(api.IsFailed, id), objectiveCount = read(api.GetNumQuestObjectives, id),
+                watched = isWatched(api, id, i),
                 known = record ~= nil, ready = readyToHandIn(id, info, lines, record), lines = {}}
             for _, line in ipairs(lines or {}) do
                 q.lines[#q.lines + 1] = {type = public(line.type), text = public(line.text),
