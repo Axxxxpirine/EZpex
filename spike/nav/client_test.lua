@@ -37,7 +37,6 @@ ns.JournalPlan = function(player, gap)
     assert(gap==2)
     return {entry("Libérer la clairière",a),entry("Retour au village",b)}
 end
-ns.GuidePlan = function() return {entry("Suivre le guide",b)} end
 ns.TravelLeg = function(_,target,allowHearth) state.hearth=allowHearth;return target end
 ns.UpdateTracker = function(model) state.hud=model end
 ns.InitMinimapButton = function() end
@@ -57,12 +56,10 @@ scripts.OnUpdate(nil,1)
 assert(#calls==count,"unchanged quest triggered new route")
 assert(handlers.click(WorldMapFrame,"LeftButton"))
 assert(state.hud.mode=="GPS" and calls[#calls].to.x==0.5)
-SlashCmdList.EZPEX("guide")
-assert(state.hud.mode=="GPS","guide switch must preserve manual GPS")
 assert(SLASH_EZPEX2=="/eznav")
 SlashCmdList.EZPEX("reprendre")
-assert(state.hud.mode=="Guide" and state.hud.title=="Suivre le guide")
-assert(calls[#calls].to==b)
+assert(state.hud.mode==nil and state.hud.title=="Libérer la clairière")
+assert(calls[#calls].to==a)
 SlashCmdList.EZPEX("")
 assert(state.settings)
 local town={map=0,x=500,y=500}
@@ -73,8 +70,10 @@ end
 ns.JournalPlan=function(pos)
     return {ns.HasNearbyTurnIn(pos,{town}) and delivery or entry("Aller chasser",a)},nil,{town}
 end
-SlashCmdList.EZPEX("libre")
+scripts.OnEvent(nil,"QUEST_LOG_UPDATE")
+scripts.OnUpdate(nil,1)
+assert(state.hud.title=="Aller chasser")
 position.x,position.y=500,500
 scripts.OnUpdate(nil,3)
 assert(state.hud.title==delivery.title,"walking into town must pick up a ready hand-in without a journal event")
-print("OK: login, journal, HUD, same destination, manual priority, guide resumption, settings")
+print("OK: login, journal, HUD, same destination, manual priority, quest resumption, settings")

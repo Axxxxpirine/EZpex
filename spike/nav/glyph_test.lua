@@ -33,7 +33,7 @@ local function scan(code, path)
 end
 
 -- Modules: no displayed text of their own any more, only shared punctuation.
-for _, name in ipairs({"arrow", "client", "guide", "journal", "minimap", "navigation", "style", "tracker", "travel"}) do
+for _, name in ipairs({"arrow", "client", "journal", "minimap", "navigation", "style", "tracker", "travel"}) do
     scan("enUS", "spike/nav/" .. name .. ".lua")
 end
 -- Interface texts, each language against its own client's fonts.
@@ -48,7 +48,6 @@ end
 if arg[1] then
     scan("enUS", arg[1] .. "/EZpex/journal-data.lua")
     for code in pairs(ALLOWED) do
-        scan(code, arg[1] .. "/EZpex_Guides_" .. code .. "/Guides.lua")
         if code ~= "enUS" then scan(code, arg[1] .. "/EZpex_Lang_" .. code .. "/Names.lua") end
     end
     local code, n = "enUS", 0

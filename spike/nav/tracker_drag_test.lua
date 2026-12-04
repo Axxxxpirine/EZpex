@@ -36,7 +36,7 @@ local function session(db, width, height)
     assert(loadfile(source, "t", env))("EZpex", ns)
     local clicks=0
     ns.ToggleOptions=function() clicks=clicks+1 end
-    ns.UpdateTracker({mode="Libre",title="Quête"})
+    ns.UpdateTracker({title="Quête"})
     local function event(name)
         if header.scripts[name] then header.scripts[name](header,"LeftButton") end
     end

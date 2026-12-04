@@ -1,11 +1,9 @@
--- Compact tracker and controls for the two quest modes.
+-- Compact quest tracker and its settings.
 local _, ns = ...
 local L = ns.L
 local tracker, subtitle, title, detail, following, currentNote
 local header, resumeButton, minimapButton
-local panel, modeFree, modeGuide, gapText, hearth, arrowCheck, themeText, guideText, guideRows, picker
-local previousStep, nextStep
-local list, offset = {}, 1
+local panel, gapText, hearth, arrowCheck, themeText
 local function label(parent, font, width)
     local text = parent:CreateFontString(nil, "OVERLAY", font)
     text:SetWidth(width)
@@ -95,7 +93,7 @@ function ns.UpdateTracker(model)
     local showResume = model.mode == L.MODE_GPS
     header:SetWidth(showResume and 84 or 130)
     resumeButton:SetShown(showResume)
-    subtitle:SetText("EZpex · " .. model.mode)
+    subtitle:SetText(model.mode and "EZpex · " .. model.mode or "EZpex")
     title:SetText(model.title)
     detail:SetText(model.detail or "")
     following:ClearAllPoints()
@@ -104,37 +102,9 @@ function ns.UpdateTracker(model)
     following:SetText(model.nextTitle and L.THEN:format(model.nextTitle) or "")
 end
 
-local function drawList()
-    for i, row in ipairs(guideRows) do
-        local item = list[offset + i - 1]
-        if item then
-            row.guideID = item.id
-            row:SetText(item.title)
-            row:SetShown(true)
-        else row:Hide() end
-    end
-end
-
-local function scrollBy(change)
-    offset = math.max(1, math.min(math.max(1, #list - #guideRows + 1), offset + change))
-    drawList()
-end
-
 function ns.RefreshOptions()
     if not panel or not panel:IsShown() then return end
     local db = ns.Options()
-    -- The active mode stays lit in white; the other one keeps the usual gold.
-    for item, mode in pairs({[modeFree] = "Libre", [modeGuide] = "Guide"}) do
-        if db.mode == mode then
-            item:LockHighlight()
-            item:SetNormalFontObject(GameFontHighlight)
-        else
-            item:UnlockHighlight()
-            item:SetNormalFontObject(GameFontNormal)
-        end
-    end
-    previousStep:SetEnabled(db.mode == "Guide")
-    nextStep:SetEnabled(db.mode == "Guide")
     gapText:SetText(L.GAP:format(db.gap))
     hearth:SetChecked(db.hearth)
     arrowCheck:SetChecked(db.arrow)
@@ -143,7 +113,7 @@ end
 
 local function makePanel()
     panel = CreateFrame("Frame", "EZpexOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    panel:SetSize(354, 294)
+    panel:SetSize(354, 182)
     panel:SetPoint("CENTER")
     panel:SetFrameStrata("DIALOG")
     panel:EnableMouse(true)
@@ -154,15 +124,13 @@ local function makePanel()
         heading:SetText("EZpex")
     end
     UISpecialFrames[#UISpecialFrames+1] = "EZpexOptionsFrame"
-    modeFree = button(panel,L.MODE_FREE,145,22,-39,function() ns.ChangeMode("Libre") end)
-    modeGuide = button(panel,L.MODE_GUIDE,145,183,-39,function() ns.ChangeMode("Guide") end)
     gapText=label(panel,"GameFontHighlight",224)
-    gapText:SetPoint("TOPLEFT",24,-78)
-    button(panel,"-",31,256,-72,function() ns.ChangeGap(-1) end)
-    button(panel,"+",31,295,-72,function() ns.ChangeGap(1) end)
+    gapText:SetPoint("TOPLEFT",24,-44)
+    button(panel,"-",31,256,-38,function() ns.ChangeGap(-1) end)
+    button(panel,"+",31,295,-38,function() ns.ChangeGap(1) end)
     hearth=CreateFrame("CheckButton",nil,panel,"UICheckButtonTemplate")
     hearth:SetSize(24,24)
-    hearth:SetPoint("TOPLEFT",21,-106)
+    hearth:SetPoint("TOPLEFT",21,-72)
     local hearthLabel=label(hearth,"GameFontHighlight",248)
     hearthLabel:SetPoint("LEFT",hearth,"RIGHT",4,0)
     hearthLabel:SetText(L.HEARTH)
@@ -170,49 +138,16 @@ local function makePanel()
     hearth:SetScript("OnClick",function() ns.SetHearth(hearth:GetChecked() and true or false) end)
     arrowCheck=CreateFrame("CheckButton",nil,panel,"UICheckButtonTemplate")
     arrowCheck:SetSize(24,24)
-    arrowCheck:SetPoint("TOPLEFT",21,-132)
+    arrowCheck:SetPoint("TOPLEFT",21,-98)
     local arrowLabel=label(arrowCheck,"GameFontHighlight",248)
     arrowLabel:SetPoint("LEFT",arrowCheck,"RIGHT",4,0)
     arrowLabel:SetText(L.ARROW_OPTION)
     arrowCheck:SetHitRectInsets(0,-212,0,0)
     arrowCheck:SetScript("OnClick",function() ns.SetArrow(arrowCheck:GetChecked() and true or false) end)
     themeText=label(panel,"GameFontHighlight",224)
-    themeText:SetPoint("TOPLEFT",24,-173)
-    button(panel,"<",31,256,-167,function() ns.ChangeRouteTheme(-1) end)
-    button(panel,">",31,295,-167,function() ns.ChangeRouteTheme(1) end)
-    -- Opening the list keeps the current mode; picking a chapter switches to Guide.
-    guideText=button(panel,L.CHOOSE_CHAPTER,307,22,-207,function()
-        if picker:IsShown() then picker:Hide(); return end
-        list = ns.ListGuides() or {}
-        offset=1
-        for i,item in ipairs(list) do
-            if item.selected then offset=math.min(i,math.max(1,#list-#guideRows+1));break end
-        end
-        drawList()
-        picker:Show()
-    end)
-    previousStep=button(panel,L.PREV_STEP,145,22,-245,function() ns.MoveGuide(-1) end)
-    nextStep=button(panel,L.NEXT_STEP,145,183,-245,function() ns.MoveGuide(1) end)
-    picker=CreateFrame("Frame",nil,panel,"BackdropTemplate")
-    picker:SetFrameLevel(panel:GetFrameLevel()+12)
-    picker:SetAllPoints(panel)
-    picker:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8"})
-    picker:SetBackdropColor(0.06,0.06,0.07,0.99)
-    picker:EnableMouse(true)
-    picker:EnableMouseWheel(true)
-    picker:SetScript("OnMouseWheel",function(_,d) scrollBy(-d) end)
-    guideRows={}
-    for i=1,7 do
-        guideRows[i]=button(picker,"",320,17,-10-(i-1)*25,function(row)
-            ns.SelectGuide(row.guideID)
-            picker:Hide()
-        end)
-    end
-    button(picker,L.PAGE_PREV,93,17,-258,function() scrollBy(-7) end)
-    button(picker,L.PAGE_NEXT,93,118,-258,function() scrollBy(7) end)
-    button(picker,L.CLOSE,93,231,-258,function() picker:Hide() end)
-    picker:Hide()
-    panel:SetScript("OnHide",function() picker:Hide() end)
+    themeText:SetPoint("TOPLEFT",24,-139)
+    button(panel,"<",31,256,-133,function() ns.ChangeRouteTheme(-1) end)
+    button(panel,">",31,295,-133,function() ns.ChangeRouteTheme(1) end)
     panel:Hide()
 end
 function ns.ToggleOptions()

@@ -7,7 +7,6 @@ from pathlib import Path
 import shutil
 import tempfile
 from xml.etree import ElementTree
-from guide_data import build_guides
 from journal_data import build_journal_data, build_lang_names
 from locales import TRANSLATED, localized_notes
 from media_data import build_media
@@ -112,13 +111,12 @@ def build(addons, stage):
                 build_lang_names(addons, stage, code, ids, interface)
             entries.extend(build_travel(addons, target))
             build_media(target)
-            for name_local in ("navigation.lua", "journal.lua", "guide.lua", "tracker.lua", "style.lua", "minimap.lua", "arrow.lua", "client.lua"):
+            for name_local in ("navigation.lua", "journal.lua", "tracker.lua", "style.lua", "minimap.lua", "arrow.lua", "client.lua"):
                 shutil.copyfile(HERE / name_local, target / name_local)
                 entries.append(name_local)
         (target / (name + ".toc")).write_text("\n".join(entries) + "\n", encoding="utf-8")
     if terrain_files:
         raise ValueError(f"Terrain file omitted by the package TOCs: {next(iter(terrain_files))}")
-    build_guides(addons, stage)
 
 
 def main():

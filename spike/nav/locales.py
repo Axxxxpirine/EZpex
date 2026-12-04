@@ -11,16 +11,16 @@ LANGUAGE = {
 }
 
 NOTES = {
-    "enUS": "Quest tracker, leveling guides and walking routes for WoW Forever.",
-    "deDE": "Questtracker, Levelguides und Fußwege für WoW Forever.",
-    "esES": "Seguimiento de misiones, guías de subida de nivel y rutas a pie para WoW Forever.",
-    "esMX": "Rastreador de misiones, guías de subida de nivel y rutas a pie para WoW Forever.",
-    "frFR": "Suivi de quêtes, guides de progression et trajets pour WoW Forever.",
-    "koKR": "WoW Forever용 퀘스트 추적기, 레벨업 가이드와 도보 경로.",
-    "ptBR": "Rastreador de missões, guias de evolução e rotas a pé para WoW Forever.",
-    "ruRU": "Список заданий, гайды по прокачке и пешие маршруты для WoW Forever.",
-    "zhCN": "适用于 WoW Forever 的任务追踪、升级指南与步行路线。",
-    "zhTW": "適用於 WoW Forever 的任務追蹤、升級指南與步行路線。",
+    "enUS": "Quest tracker and walking routes for WoW Forever.",
+    "deDE": "Questtracker und Fußwege für WoW Forever.",
+    "esES": "Seguimiento de misiones y rutas a pie para WoW Forever.",
+    "esMX": "Rastreador de misiones y rutas a pie para WoW Forever.",
+    "frFR": "Suivi de quêtes et trajets pour WoW Forever.",
+    "koKR": "WoW Forever용 퀘스트 추적기와 도보 경로.",
+    "ptBR": "Rastreador de missões e rotas a pé para WoW Forever.",
+    "ruRU": "Список заданий и пешие маршруты для WoW Forever.",
+    "zhCN": "适用于 WoW Forever 的任务追踪与步行路线。",
+    "zhTW": "適用於 WoW Forever 的任務追蹤與步行路線。",
 }
 
 

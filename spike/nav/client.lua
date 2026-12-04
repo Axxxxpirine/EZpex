@@ -161,7 +161,7 @@ local function updateTracker()
     local nextTitle = not manual and following and following.title or nil
     if manual and current then nextTitle=current.title end
     ns.UpdateTracker({
-        mode=manual and L.MODE_GPS or (db.mode=="Guide" and L.MODE_GUIDE or L.MODE_FREE),
+        mode=manual and L.MODE_GPS or nil,
         title=manual and L.GO_MARKED or (current and current.title) or emptyMessage or L.NO_QUEST_LOG,
         detail=text, nextTitle=nextTitle, note=not manual and current and current.note or nil,
     })
@@ -224,24 +224,14 @@ local function refreshPlan(force)
     if not db then return end
     dirty,planAge=false,0
     plannedAt=read(GetTime)
-    local steps, message
-    if db.mode=="Guide" then
-        readyPoints=nil
-        steps,message=ns.GuidePlan(playerPosition(),db.guide)
-    else
-        steps,message,readyPoints=ns.JournalPlan(playerPosition(),db.gap)
-    end
+    local steps,message
+    steps,message,readyPoints=ns.JournalPlan(playerPosition(),db.gap)
     current,following,emptyMessage=steps and steps[1],steps and steps[2],message
     refreshTravel(force)
     if ns.RefreshOptions then ns.RefreshOptions() end
 end
 
 function ns.Options() return db end
-function ns.ChangeMode(mode)
-    if not db or (mode~="Guide" and mode~="Libre") then return end
-    db.mode=mode
-    refreshPlan(false)
-end
 function ns.ChangeGap(delta)
     db.gap=math.max(0,math.min(60,db.gap+delta))
     refreshPlan(false)
@@ -263,16 +253,6 @@ function ns.ChangeRouteTheme(delta)
     if ns.ResetMinimapRoute then ns.ResetMinimapRoute() end
     drawMap()
     if ns.RefreshOptions then ns.RefreshOptions() end
-end
-function ns.ListGuides() return ns.GuideList(playerPosition(),db.guide) end
-function ns.SelectGuide(id)
-    if ns.GuideSelect(playerPosition(),db.guide,id)==false then return end
-    ns.ChangeMode("Guide")
-end
-function ns.MoveGuide(delta)
-    if db.mode~="Guide" then return end
-    ns.GuideMove(playerPosition(),db.guide,delta)
-    refreshPlan(false)
 end
 function ns.ResumeQuests()
     if not manual then return end
@@ -331,12 +311,11 @@ driver:SetScript("OnEvent",function(_,event,...)
     if event=="PLAYER_ENTERING_WORLD" then
         EZpexCharacter=type(EZpexCharacter)=="table" and EZpexCharacter or {}
         db=EZpexCharacter
-        db.mode=db.mode=="Guide" and "Guide" or "Libre"
+        db.mode,db.guide=nil,nil -- the Guide mode was removed on 04.12.2026
         db.gap=math.max(0,math.min(60,tonumber(db.gap) or 2))
         db.hearth=db.hearth==true
         db.arrow=db.arrow==true
         db.travel=type(db.travel)=="table" and db.travel or {}
-        db.guide=type(db.guide)=="table" and db.guide or {}
         if ns.SetRouteTheme then db.theme=ns.SetRouteTheme(db.theme) end
         if not nav then
             nav=ns.NewNavigation(ns.Path,playerPosition,onRoute,function()
@@ -351,7 +330,6 @@ driver:SetScript("OnEvent",function(_,event,...)
     table.insert(recentEvents,1,{event=event,time=read(GetTime)})
     recentEvents[13]=nil
     if ns.TravelEvent then ns.TravelEvent(event,playerPosition(),db.travel,...) end
-    if ns.GuideEvent then ns.GuideEvent(event,db.guide,...) end
     if event=="PLAYER_ENTERING_WORLD" then refreshPlan(true)
     elseif event=="PLAYER_REGEN_ENABLED" and retry then
         refreshTravel(true)
@@ -374,9 +352,7 @@ driver:SetScript("OnUpdate",function(_,dt)
         local endpoint=route and route[#route]
         if not endpoint or not pos.z or not endpoint.z or math.abs(pos.z-endpoint.z)<=8 then ns.ResumeQuests() end
     end
-    if (dirty and planAge>=0.45) or (db.mode=="Guide" and not manual and planAge>=3) then
-        if not manual or db.mode=="Libre" then refreshPlan(false) end
-    end
+    if dirty and planAge>=0.45 then refreshPlan(false) end
     if travelAge>=3 or leftPath(pos) then
         travelAge=0
         if readyPoints and #readyPoints>0 and not manual and current and not current.localTurnIn
@@ -393,11 +369,7 @@ local function command(input)
     if not db then return end
     local cmd=(input or ""):lower():match("^%s*(.-)%s*$")
     -- French and English words work on every client.
-    if cmd=="libre" or cmd=="free" then ns.ChangeMode("Libre")
-    elseif cmd=="guide" then ns.ChangeMode("Guide")
-    elseif cmd=="reprendre" or cmd=="resume" then ns.ResumeQuests()
-    elseif cmd=="suivant" or cmd=="next" then ns.MoveGuide(1)
-    elseif cmd=="precedent" or cmd=="précédent" or cmd=="previous" or cmd=="prev" then ns.MoveGuide(-1)
+    if cmd=="reprendre" or cmd=="resume" then ns.ResumeQuests()
     elseif cmd=="fleche" or cmd=="flèche" or cmd=="arrow" then ns.SetArrow(not db.arrow)
     elseif cmd=="diag" then
         -- Keep the step shown on screen before recomputing: a stale plan only
@@ -406,7 +378,7 @@ local function command(input)
         local shown=current and {title=current.title,quest=current.questID,kind=current.kind,
             ready=current.readyToTurnIn} or nil
         db.diag=ns.JournalDiagnostics(playerPosition(),db.gap)
-        db.diag.shown,db.diag.mode,db.diag.manual=shown,db.mode,manual~=nil
+        db.diag.shown,db.diag.manual=shown,manual~=nil
         db.diag.planAge=plannedAt and now and now-plannedAt
         db.diag.events={}
         for i,e in ipairs(recentEvents) do db.diag.events[i]={event=e.event,ago=now and e.time and now-e.time} end

@@ -1,13 +1,12 @@
 # EZpex
 
-Addon de suivi de quêtes et de guidage pour **WoW Forever** (client Classic, interface 16001).
+Addon de suivi de quêtes pour **WoW Forever** (client Classic, interface 16001).
 
 EZpex affiche l'objectif en cours sous la minicarte et calcule le **chemin praticable** jusqu'au prochain objectif ou PNJ de rendu. Il trace ce chemin sur la carte du monde et sur la minicarte.
 
 ## Fonctions
 
-- **Mode Libre** (par défaut) : à partir de la position du personnage, EZpex ordonne les objectifs et les rendus des quêtes déjà acceptées, en tenant compte des distances. Il peut enchaîner plusieurs zones. Un réglage limite l'écart de niveau au-dessus du personnage (+2 au départ).
-- **Mode Guide** : suit un guide de progression détaillé de 69 chapitres (Alliance, Horde et communs, niveaux 1 à 60). Des boutons permettent d'avancer ou de reculer d'une étape.
+- **Suivi des quêtes** : à partir de la position du personnage, EZpex ordonne les objectifs et les rendus des quêtes déjà acceptées, en tenant compte des distances. Il peut enchaîner plusieurs zones. Un réglage limite l'écart de niveau au-dessus du personnage (+2 au départ). EZpex n'a pas de guide de progression : il suit seulement les quêtes du journal.
 - **GPS manuel** : un Maj-clic sur la carte pose une destination, qui passe avant les quêtes. Le bouton « Reprendre les quêtes » ramène au plan normal.
 - **Tracé du trajet** sur la carte et la minicarte, avec six styles au choix : Liseré, Fil d'Ariane, Néon, Carte au trésor, Flèches et Fondu. Chaque style a sa propre marque de destination, dorée pour une quête et turquoise pour un point GPS.
 - **Flèche de direction** (optionnelle) : elle indique la direction à prendre en suivant le chemin et affiche la distance à pied jusqu'à l'arrivée. On la déplace en la glissant, et un clic droit la masque.
@@ -19,25 +18,22 @@ EZpex affiche l'objectif en cours sous la minicarte et calcule le **chemin prati
 EZpex suit automatiquement la langue du client de jeu. Il gère 10 langues : anglais (langue de base, aussi pour les clients britanniques), allemand, espagnol d'Espagne, espagnol d'Amérique latine, français, coréen, portugais du Brésil, russe, chinois simplifié et chinois traditionnel. Les autres langues retombent sur l'anglais.
 
 - L'interface d'EZpex (réglages, suivi, flèche, messages) est traduite dans `spike/nav/locale.lua`.
-- Les noms des quêtes, PNJ, objets et lieux, le texte des guides et les indications de voyage viennent des traductions de Polestar.
-- Chaque langue a un paquet de noms `EZpex_Lang_<langue>`, chargé à la connexion, et un paquet de guides `EZpex_Guides_<langue>`, chargé seulement en mode Guide. Seuls les paquets de la langue du client sont chargés, et on peut supprimer les dossiers des autres langues.
-- Quelques textes de guides russes de Polestar contenaient des caractères que la police russe du jeu n'affiche pas. L'assemblage les remplace ou reprend le texte anglais.
+- Les noms des quêtes, PNJ, objets et lieux et les indications de voyage viennent des traductions de Polestar.
+- Chaque langue a un paquet de noms `EZpex_Lang_<langue>`, chargé au premier calcul du plan de quêtes. Seul le paquet de la langue du client est chargé, et on peut supprimer les dossiers des autres langues.
 
 ## Commandes
 
 | Commande | Effet |
 | --- | --- |
 | `/ezpex` ou `/eznav` | Ouvre les réglages |
-| `/ezpex libre`, `/ezpex guide` | Change de mode |
-| `/ezpex suivant`, `/ezpex précédent` | Avance ou recule d'une étape du guide |
 | `/ezpex reprendre` | Abandonne le point GPS et reprend les quêtes |
 | `/ezpex flèche` | Affiche ou masque la flèche de direction |
 
-Les mots anglais fonctionnent aussi, quelle que soit la langue du client : `free`, `guide`, `next`, `previous`, `resume`, `arrow`.
+Les mots anglais fonctionnent aussi, quelle que soit la langue du client : `resume`, `arrow`.
 
 ## Assemblage et installation
 
-Le dépôt contient le code propre à EZpex. Le terrain de navigation, la base de quêtes, les guides et le planificateur de voyages viennent de l'addon **Polestar**. L'assemblage les extrait d'une installation locale de Polestar, déjà présente dans le dossier `AddOns` du jeu.
+Le dépôt contient le code propre à EZpex. Le terrain de navigation, la base de quêtes et le planificateur de voyages viennent de l'addon **Polestar**. L'assemblage les extrait d'une installation locale de Polestar, déjà présente dans le dossier `AddOns` du jeu.
 
 Il faut Python 3 et Lua 5.3 ou plus récent.
 
@@ -49,7 +45,7 @@ python3 spike/nav/package.py /chemin/vers/build
 python3 spike/nav/package.py /chemin/vers/build --addons "/chemin/vers/AddOns"
 ```
 
-Le dossier produit contient `EZpex`, `EZpex_Nav_EK`, `EZpex_Nav_Kalimdor`, les dix paquets `EZpex_Guides_<langue>` et les neuf paquets `EZpex_Lang_<langue>`. Copie-les dans `/Applications/World of Warcraft/_forever_/Interface/AddOns`. Les modules EZpex sont autonomes en jeu. Si un ancien dossier `EZpex_Guides` existe encore, supprime-le : il est remplacé par les paquets par langue.
+Le dossier produit contient `EZpex`, `EZpex_Nav_EK`, `EZpex_Nav_Kalimdor` et les neuf paquets `EZpex_Lang_<langue>`. Copie-les dans `/Applications/World of Warcraft/_forever_/Interface/AddOns`. Les modules EZpex sont autonomes en jeu. Les anciens dossiers `EZpex_Guides` et `EZpex_Guides_<langue>` ne servent plus depuis le retrait du mode Guide : supprime-les s'ils existent encore.
 
 Après l'ajout de nouveaux fichiers, en particulier les textures de `media/`, relance complètement le jeu : `/reload` ne charge pas les nouveaux fichiers.
 
@@ -71,7 +67,6 @@ lua spike/nav/floor_test.lua
 # Sur un assemblage complet, avec les vraies données
 lua spike/nav/installed_test.lua /chemin/vers/build
 lua spike/nav/journal_test.lua /chemin/vers/build/EZpex
-lua spike/nav/guide_test.lua /chemin/vers/build
 lua spike/nav/test_travel.lua /chemin/vers/build/EZpex
 lua spike/nav/floor_test.lua /chemin/vers/build
 
@@ -87,8 +82,7 @@ lua spike/nav/glyph_test.lua /chemin/vers/build
 | --- | --- |
 | `spike/nav/client.lua` | Événements du jeu, préférences, plan de quêtes et trajet partagé, carte du monde |
 | `spike/nav/navigation.lua` | Recherche de chemin et suivi de la progression sur le trajet |
-| `spike/nav/journal.lua` | Plan du mode Libre à partir du journal de quêtes |
-| `spike/nav/guide.lua` | Plan du mode Guide |
+| `spike/nav/journal.lua` | Plan de quêtes à partir du journal |
 | `spike/nav/travel.lua` | Trajets entre zones : pierre de foyer, vols, bateaux |
 | `spike/nav/tracker.lua` | Suivi à l'écran, fenêtre de réglages, bulle de la minicarte |
 | `spike/nav/minimap.lua` | Tracé sur la minicarte |

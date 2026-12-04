@@ -1,4 +1,4 @@
--- Test the shipped addon against its real guide, quest, travel and terrain packs.
+-- Test the shipped addon against its real quest, travel and terrain packs.
 -- The simulated character is standing in Darkshire, with no native quest waypoint.
 local root=assert(arg[1],"expected installed AddOns directory")
 local ns,env=dofile("spike/nav/runtime.lua")(root)
@@ -102,7 +102,7 @@ end
 assert(loadfile(root.."/EZpex/client.lua","t",env))("EZpex",ns)
 driver.scripts.OnEvent(driver,"PLAYER_ENTERING_WORLD")
 flush()
-assert(contains("EZpex · Libre") and contains("Daltry"),"quest 66 did not acquire a database destination")
+assert(not contains("EZpex · GPS") and contains("Daltry"),"quest 66 did not acquire a database destination")
 local launcher=assert(env.EZpexMinimapButton,"minimap launcher missing after login")
 launcher.scripts.OnClick(launcher,"LeftButton")
 assert(env.EZpexOptionsFrame:IsShown(),"minimap launcher must open the EZpex settings")
@@ -129,31 +129,17 @@ resume=env.EZpexResumeButton
 assert(resume and resume:IsShown() and resume:GetText()=="Reprendre les quêtes","GPS needs a visible resume button")
 assert(resume.scripts.OnClick,"resume button has no click action")(resume,"LeftButton")
 flush()
-assert(contains("EZpex · Libre") and contains("Daltry"))
+assert(not contains("EZpex · GPS") and contains("Daltry"))
 assert(atDaltry(),"clicking resume did not restore the route to Daltry")
 assert(not resume:IsShown(),"resume button stayed visible after clicking it")
 assert(not env.EZpexOptionsFrame or not env.EZpexOptionsFrame:IsShown(),"resuming also opened the settings")
-env.SlashCmdList.EZPEX("guide")
-flush()
-assert(contains("EZpex · Guide"))
-assert(not resume:IsShown(),"resume button visible in Guide without a detour")
-local guides=ns.ListGuides()
-assert(type(guides)=="table" and #guides>1,"faction guide library missing")
-local plan=ns.GuidePlan({map=0,x=px,y=py,uiMapID=1431},env.EZpexCharacter.guide)
-assert(plan[1] and contains(plan[1].title) and plan[2] and contains(plan[2].title),"active and next guide steps missing")
 assert(map.click(map,"LeftButton"))
 flush()
-assert(resume:IsShown(),"guide detours must offer the same resume action")
-resume.scripts.OnClick(resume,"LeftButton")
-flush()
-assert(contains("EZpex · Guide") and contains(plan[1].title) and not resume:IsShown(),
-    "clicking resume must return to the active guide step")
-assert(map.click(map,"LeftButton"))
-flush()
+assert(resume:IsShown(),"a second detour must offer the resume action again")
 px,py=pinX,pinY
 driver.scripts.OnUpdate(driver,1)
 flush()
-assert(contains("EZpex · Guide") and not resume:IsShown(),"arrival must hide the resume action automatically")
+assert(not contains("EZpex · GPS") and not resume:IsShown(),"arrival must hide the resume action automatically")
 env.SlashCmdList.EZPEX("")
 assert(env.EZpexOptionsFrame:IsShown(),"settings did not open")
 ns.ChangeGap(1)
@@ -180,14 +166,15 @@ local diag=env.EZpexCharacter.diag
 assert(diag and #diag.quests>0 and diag.route and diag.player,
     "the diagnostic keeps the quest log, its conclusions and the route")
 for _,q in ipairs(diag.quests) do assert(q.id and q.ready~=nil and q.lines,"diagnostic quest fields") end
-assert(diag.shown and diag.shown.title and type(diag.planAge)=="number" and #diag.events>0 and diag.mode,
+assert(diag.shown and diag.shown.title and type(diag.planAge)=="number" and #diag.events>0,
     "the diagnostic keeps the step on screen, the plan's age and the recent events")
 -- Follow both hand-ins on real terrain before starting the hunt outside town.
 local held = {{questID=56},{questID=96139},{questID=93,isComplete=true},row}
 env.C_QuestLog.GetNumQuestLogEntries=function() return #held,#held end
 env.C_QuestLog.GetInfo=function(i) return held[i] end
 px,py=world(.75,.45)
-env.SlashCmdList.EZPEX("libre")
+driver.scripts.OnEvent(driver,"QUEST_LOG_UPDATE")
+driver.scripts.OnUpdate(driver,1)
 flush()
 local grualX,grualY=world(.737,.436)
 assert(endpoint and math.abs(endpoint.x-grualX)<1 and math.abs(endpoint.y-grualY)<1,
@@ -199,4 +186,4 @@ driver.scripts.OnUpdate(driver,1)
 flush()
 assert(atDaltry(),"after handing in to Grual, route to Daltry before leaving Darkshire")
 ns.CloseRuntime()
-print("OK: installé, rendu hors seuil de la quête 66, détour sur la carte, reprise, choix du guide, réglages")
+print("OK: installé, rendu hors seuil de la quête 66, détour sur la carte, reprise, réglages")

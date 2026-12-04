@@ -1,5 +1,5 @@
 -- Load the built addon as each client language would and check that the
--- interface, the journal's names, the guides and the travel captions follow.
+-- interface, the journal's names and the travel captions follow.
 -- lua spike/nav/language_test.lua <built AddOns directory>
 local root = assert(arg[1], "expected the built AddOns directory")
 local runtime = dofile("spike/nav/runtime.lua")
@@ -21,13 +21,10 @@ for _, code in ipairs({"enUS", "deDE", "esES", "esMX", "frFR", "koKR", "ptBR", "
         assert(stalvan ~= english, code .. ": quest name not translated: " .. stalvan)
     end
     assert(not env.EZpexLangNames, code .. ": the names table must be released once applied")
-    -- The guide pack of the same language loads on demand.
-    assert(env.C_AddOns.LoadAddOn("EZpex_Guides_" .. expected) and #env.EZpexGuideData == 69,
-        code .. ": guide pack")
     -- Travel captions are chosen when the planner loads.
     local walk = ns.JourneyPlanner.L["Walk"]
     assert(expected == "enUS" and walk == "Walk" or expected ~= "enUS" and walk ~= "Walk", code .. ": travel caption " .. walk)
     print(("%s  %-28s %s · %s"):format(code, stalvan, ns.L.RESUME, walk))
     ns.CloseRuntime()
 end
-print("Languages: interface, journal names, guides and travel captions follow the client in 10 languages")
+print("Languages: interface, journal names and travel captions follow the client in 10 languages")
