@@ -3,3 +3,5 @@ __pycache__/
 .DS_Store
 # Générées à l’assemblage
 spike/nav/media/
+# Zips publiés sur CurseForge, trop lourds pour le dépôt
+curseforge/release/

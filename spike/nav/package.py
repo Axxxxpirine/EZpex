@@ -90,9 +90,12 @@ def build(addons, stage):
         entries = [interface, f"## Title: {name}", f"## X-License: {license_id}"]
         if suffix:
             entries += ["## LoadOnDemand: 1", "## Dependencies: EZpex"]
+            # Each terrain module ships with the GPL text and the credits of its data.
+            for notice in ("LICENSE", "CREDITS.md"):
+                shutil.copyfile(nav / notice, target / notice)
         else:
             entries += ["## SavedVariablesPerCharacter: EZpexCharacter", *localized_notes(),
-                        "## Version: 0.2.0"]
+                        "## Version: 0.3.0"]
             entries.append("terrain.lua")
         for source in scripts(toc):
             checksum = terrain_files.pop(source, None)
