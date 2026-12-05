@@ -30,6 +30,10 @@ local side = ns.NewFloorFollower(surfacesAt)
 cells[60], cells[61] = {{49}}, {{48, 0, 0}, {50, 7, 2}}
 side:update(0, 480, 0); side:update(0, 490, 0)
 assert(side:height() == 50, "buried ground level with the street")
+local closer = ns.NewFloorFollower(surfacesAt)
+cells[62], cells[63] = {{48.4}}, {{48, 0, 0}, {50, 7, 2}}
+closer:update(0, 496, 0); closer:update(0, 504, 0)
+assert(closer:height() == 50, "building floor must beat closer buried ground when both are in reach: " .. tostring(closer:height()))
 walk(160, 239)
 assert(f:height() == 115, "climbed the stairs onto the keep floor: " .. tostring(f:height()))
 

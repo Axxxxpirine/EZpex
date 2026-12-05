@@ -120,7 +120,7 @@ def build_journal_data(addons, target):
     target = Path(target)
     with (target / "journal-data.lua").open("w", encoding="utf-8") as output:
         output.write("-- Quest facts adapted from Polestar. Source notices: Journal-QuestDB-LICENSE.txt.\n")
-        output.write("-- English names; EZpex_Lang_<locale> replaces them in the client's language.\n")
+        output.write("-- English names; Lang/Names-<locale>.lua replaces them in the client's language.\n")
         output.write("local _, ns = ...\nlocal db = {}\nns.JournalDB = db\n")
         for key, table in (("frames", frames), ("liveFrames", live_frames), ("entities", entities), ("items", items), ("quests", quests)):
             output.write(f"db.{key} = {{\n")

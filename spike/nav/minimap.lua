@@ -1,67 +1,100 @@
 local _, ns = ...
-local layer, painter, marker, last = nil, nil, nil, {}
-local nearby = {}
-local indexedRoute, indexedMap, indexedX, indexedY, indexedRadius
+
+local abs, cos, max, min, sin, sqrt = math.abs, math.cos, math.max, math.min, math.sin, math.sqrt
+local CLIP_R = 0.94
+local CLIP_R2 = CLIP_R * CLIP_R
+
+local layer, painter, marker
+local layerShown = false
+local lastRoute, lastIndex, lastZ, lastX, lastY, lastMap, lastRadius, lastFacing, lastW, lastH, lastManual
+local nearby, nearbyCount = {}, 0
+local indexedRoute, indexedMap, indexedX, indexedY, indexedRadius, indexedStart
 
 -- Keep the segments within one extra view radius. Between rebuilds, even a
 -- segment crossing the view with both ends offscreen is in this list.
-local function updateNearby(route, map, x, y, radius)
+local function updateNearby(route, map, x, y, radius, startIndex)
     if route == indexedRoute and map == indexedMap and radius == indexedRadius
-        and math.abs(x-indexedX) <= radius and math.abs(y-indexedY) <= radius then return end
-    indexedRoute, indexedMap, indexedX, indexedY, indexedRadius = route, map, x, y, radius
-    local reach = 2*radius
-    local left, right, bottom, top = x-reach, x+reach, y-reach, y+reach
+        and startIndex >= indexedStart
+        and abs(x - indexedX) <= radius and abs(y - indexedY) <= radius then return end
+    indexedRoute, indexedMap, indexedX, indexedY, indexedRadius, indexedStart = route, map, x, y, radius, startIndex
+    local reach = 2 * radius
+    local left, right, bottom, top = x - reach, x + reach, y - reach, y + reach
     local n = 0
-    for i=2,#route do
-        local a,b = route[i-1],route[i]
-        if a.map == map and b.map == map and math.min(a.x,b.x) <= right
-            and math.max(a.x,b.x) >= left and math.min(a.y,b.y) <= top and math.max(a.y,b.y) >= bottom then
-            n = n+1
-            nearby[n] = i
+    local from = startIndex > 2 and startIndex or 2
+    for i = from, #route do
+        local a, b = route[i - 1], route[i]
+        if a.map == map and b.map == map then
+            local ax, bx = a.x, b.x
+            if (ax <= right or bx <= right) and (ax >= left or bx >= left) then
+                local ay, by = a.y, b.y
+                if (ay <= top or by <= top) and (ay >= bottom or by >= bottom) then
+                    n = n + 1
+                    nearby[n] = i
+                end
+            end
         end
     end
-    for i=n+1,#nearby do nearby[i]=nil end
+    nearbyCount = n
 end
 
 -- Clip the segment to the circular face before drawing it, including when
 -- both ends are outside but the road passes through the visible area.
 local function clip(ax, ay, bx, by)
+    if (ax > CLIP_R and bx > CLIP_R) or (ax < -CLIP_R and bx < -CLIP_R)
+        or (ay > CLIP_R and by > CLIP_R) or (ay < -CLIP_R and by < -CLIP_R) then
+        return
+    end
+    local a2 = ax * ax + ay * ay
+    local b2 = bx * bx + by * by
+    if a2 <= CLIP_R2 and b2 <= CLIP_R2 then
+        if ax == bx and ay == by then return end
+        return ax, ay, bx, by
+    end
     local dx, dy = bx - ax, by - ay
-    local a = dx*dx + dy*dy
+    local a = dx * dx + dy * dy
     if a == 0 then return end
-    local b = ax*dx + ay*dy
-    local disc = b*b - a*(ax*ax + ay*ay - 0.94*0.94)
+    local b = ax * dx + ay * dy
+    local disc = b * b - a * (a2 - CLIP_R2)
     if disc <= 0 then return end
-    local root = math.sqrt(disc)
-    local lo, hi = math.max(0,(-b-root)/a), math.min(1,(-b+root)/a)
+    local root = sqrt(disc)
+    local invA = 1 / a
+    local lo = (-b - root) * invA
+    local hi = (-b + root) * invA
+    if lo < 0 then lo = 0 end
+    if hi > 1 then hi = 1 end
     if lo >= hi then return end
-    return ax+lo*dx, ay+lo*dy, ax+hi*dx, ay+hi*dy
+    return ax + lo * dx, ay + lo * dy, ax + hi * dx, ay + hi * dy
 end
 
 local function available(n)
     if issecretvalue and issecretvalue(n) then return nil end
     return n
 end
+
 local function hideRoute()
-    if last.route then
+    if layerShown then
         layer:Hide()
-        last.route, indexedRoute = nil, nil
+        layerShown = false
     end
+    lastRoute, indexedRoute = nil, nil
 end
 
 -- Forces the next update to redraw, after a change of route theme.
-function ns.ResetMinimapRoute() last.route=nil end
+function ns.ResetMinimapRoute() lastRoute = nil end
 
-local function project(p,x,y,cos,sin)
-    local east,north=y-p.y,p.x-x
-    return east*cos+north*sin, north*cos-east*sin
+local function project(p, x, y, c, s)
+    local east, north = y - p.y, p.x - x
+    return east * c + north * s, north * c - east * s
 end
 
-local function drawSegment(a,b,x,y,cos,sin,w,h)
-    local ax0,ay0=project(a,x,y,cos,sin)
-    local bx0,by0=project(b,x,y,cos,sin)
-    local ax,ay,bx,by=clip(ax0,ay0,bx0,by0)
-    if ax then painter:segment(ax*w,ay*h,bx*w,by*h) end
+local function emitSegment(ax0, ay0, bx0, by0, w, h)
+    local ax, ay, bx, by = clip(ax0, ay0, bx0, by0)
+    if ax then painter:segment(ax * w, ay * h, bx * w, by * h) end
+end
+
+local function rotateEnabled()
+    if GetCVarBool then return GetCVarBool("rotateMinimap") end
+    return GetCVar("rotateMinimap") == "1"
 end
 
 function ns.UpdateMinimap(walk, manual)
@@ -69,52 +102,72 @@ function ns.UpdateMinimap(walk, manual)
         hideRoute()
         return
     end
-    local route,head=walk.points,walk.head
-    local x,y,map=head.x,head.y,head.map
+    local route, head = walk.points, walk.head
+    local x, y, map = head.x, head.y, head.map
     local radius = available(C_Minimap.GetViewRadius())
     local facing = 0
-    if GetCVar("rotateMinimap")=="1"
+    if rotateEnabled()
         and not (C_Minimap.IsRotateMinimapIgnored and C_Minimap.IsRotateMinimapIgnored()) then
-        facing=available(GetPlayerFacing())
+        facing = available(GetPlayerFacing())
     end
-    if not map or not radius or radius<=0 or not facing then
+    if not map or not radius or radius <= 0 or not facing then
         hideRoute()
         return
     end
-    local w,h=Minimap:GetWidth()/2,Minimap:GetHeight()/2
-    if last.route==walk and last.index==walk.nextIndex and last.z==head.z and last.x==x and last.y==y and last.map==map
-        and last.radius==radius and last.facing==facing and last.w==w and last.h==h and last.manual==manual then return end
-    last.route,last.index,last.z=walk,walk.nextIndex,head.z
-    last.x,last.y,last.map=x,y,map
-    last.radius,last.facing,last.w,last.h,last.manual=radius,facing,w,h,manual
+    local w, h = Minimap:GetWidth() * 0.5, Minimap:GetHeight() * 0.5
+    local nextIndex, hz = walk.nextIndex, head.z
+    if lastRoute == walk and lastIndex == nextIndex and lastZ == hz and lastX == x and lastY == y and lastMap == map
+        and lastRadius == radius and lastFacing == facing and lastW == w and lastH == h and lastManual == manual then
+        return
+    end
+    lastRoute, lastIndex, lastZ = walk, nextIndex, hz
+    lastX, lastY, lastMap = x, y, map
+    lastRadius, lastFacing, lastW, lastH, lastManual = radius, facing, w, h, manual
     if not layer then
-        layer=CreateFrame("Frame",nil,Minimap)
+        layer = CreateFrame("Frame", nil, Minimap)
         layer:SetAllPoints(Minimap)
         layer:EnableMouse(false)
-        painter=ns.NewRoutePainter(layer,"CENTER",ns.RouteStyle.minimap)
-        marker=ns.NewRouteMarker(layer,ns.RouteStyle.minimap.ring)
+        painter = ns.NewRoutePainter(layer, "CENTER", ns.RouteStyle.minimap)
+        marker = ns.NewRouteMarker(layer, ns.RouteStyle.minimap.ring)
     end
-    layer:Show()
-    updateNearby(route,map,x,y,radius)
-    local cos,sin=math.cos(facing)/radius,math.sin(facing)/radius
+    if not layerShown then
+        layer:Show()
+        layerShown = true
+    end
+    updateNearby(route, map, x, y, radius, nextIndex + 1)
+    local invR = 1 / radius
+    local c, s = cos(facing) * invR, sin(facing) * invR
     painter:begin()
     -- The two leading segments move with the player and are independent of
     -- the cached list of terrain segments near the minimap.
+    local startX, startY = 0, 0
     if walk.join then
-        drawSegment(walk.head,walk.join,x,y,cos,sin,w,h)
+        startX, startY = project(walk.join, x, y, c, s)
+        emitSegment(0, 0, startX, startY, w, h)
     end
-    drawSegment(walk.join or walk.head,route[walk.nextIndex],x,y,cos,sin,w,h)
-    for _,i in ipairs(nearby) do
-        if i>walk.nextIndex then
-            drawSegment(route[i-1],route[i],x,y,cos,sin,w,h)
+    local nextPx, nextPy = project(route[nextIndex], x, y, c, s)
+    emitSegment(startX, startY, nextPx, nextPy, w, h)
+    local prevIdx, prevPx, prevPy = nextIndex, nextPx, nextPy
+    for k = 1, nearbyCount do
+        local i = nearby[k]
+        if i > nextIndex then
+            local ax0, ay0
+            if i - 1 == prevIdx then
+                ax0, ay0 = prevPx, prevPy
+            else
+                ax0, ay0 = project(route[i - 1], x, y, c, s)
+            end
+            local bx0, by0 = project(route[i], x, y, c, s)
+            emitSegment(ax0, ay0, bx0, by0, w, h)
+            prevIdx, prevPx, prevPy = i, bx0, by0
         end
     end
     painter:finish()
     -- Ring the destination once it lies inside the round face.
-    local goal=route[#route]
-    local gx,gy=project(goal,x,y,cos,sin)
-    if goal.map==map and gx*gx+gy*gy<=.86*.86 then
-        marker:place(layer,"CENTER",gx*w,gy*h,manual)
+    local goal = route[#route]
+    local gx, gy = project(goal, x, y, c, s)
+    if goal.map == map and gx * gx + gy * gy <= 0.7396 then
+        marker:place(layer, "CENTER", gx * w, gy * h, manual)
     else
         marker:hide()
     end

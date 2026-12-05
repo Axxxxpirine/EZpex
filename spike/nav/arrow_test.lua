@@ -70,6 +70,25 @@ assert(frame.shown and not arrow.shown and distance.text == "1 240 m", "no facin
 ns.UpdateArrow(nil)
 assert(not frame.shown, "switching off hides the arrow")
 
+-- Duplicate vertex (zero-length segment) must never produce NaN.
+local dup = {visible = true, nextIndex = 2, head = {x = 0, y = 0, map = 0},
+    points = {{x = 0, y = 0, map = 0}, {x = 0, y = 0, map = 0}, {x = 25, y = 0, map = 0}}}
+local ax, ay, rem = ns.ArrowScan(dup)
+assert(ax == ax and ay == ay and near(ax, 10) and near(ay, 0) and near(rem, 25),
+    "zero-length segment must not yield NaN")
+
+-- Precomputed suffix distances from NewWalkProgress match the full scan.
+assert(loadfile("spike/nav/navigation.lua"))("EZpex", ns)
+local pts = {}
+for i = 0, 200 do pts[i + 1] = {x = i * 5, y = (i % 2) * 3, map = 0} end
+local prog = ns.NewWalkProgress(pts)
+prog:update(0, 0, 0, 0)
+local sx, sy, srem = ns.ArrowScan(prog)
+prog.suffix = nil
+local fx, fy, frem = ns.ArrowScan(prog)
+assert(near(sx, fx) and near(sy, fy) and math.abs(srem - frem) < 1e-6,
+    "suffix shortcut must match full route scan")
+
 frame.scripts.OnDragStop()
 assert(near(options.arrowPosition.x, .3) and near(options.arrowPosition.y, .75), "drag remembers the position")
 frame.scripts.OnMouseUp(frame, "RightButton")

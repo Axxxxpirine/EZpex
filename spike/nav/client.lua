@@ -1,6 +1,8 @@
 -- WoW event adapter, quest tracker and shared walking route.
 local _, ns = ...
 
+local abs, huge, max, min = math.abs, math.huge, math.max, math.min
+
 local function public(value)
     if issecretvalue and issecretvalue(value) then return nil end
     return value
@@ -16,11 +18,20 @@ local function fraction(v)
     return type(v) == "number" and v >= 0 and v <= 1
 end
 
+local probeVec
 local function mapPoint(mapID, u, v)
     if not mapID or not fraction(u) or not fraction(v) then return end
-    local map, vec = read(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(u, v))
-    if not map or not vec then return end
-    local x, y = read(vec.GetXY, vec)
+    local vec
+    if probeVec and probeVec.SetXY then
+        probeVec:SetXY(u, v)
+        vec = probeVec
+    else
+        vec = CreateVector2D(u, v)
+        if vec and vec.SetXY then probeVec = vec end
+    end
+    local map, worldVec = read(C_Map.GetWorldPosFromMapPos, mapID, vec)
+    if not map or not worldVec then return end
+    local x, y = read(worldVec.GetXY, worldVec)
     if x and y then return { map = map, x = x, y = y, uiMapID = mapID } end
 end
 
@@ -30,7 +41,10 @@ local function playerWorldCoordinates()
     local mapID = read(C_Map.GetBestMapForUnit, "player")
     if not mapID then return end
     local pos = read(C_Map.GetPlayerMapPosition, mapID, "player")
-    local point = pos and mapPoint(mapID, read(pos.GetXY, pos))
+    if not pos then return end
+    local u, v = read(pos.GetXY, pos)
+    if not fraction(u) or not fraction(v) then return end
+    local point = mapPoint(mapID, u, v)
     if point then return point.x, point.y, nil, point.map, mapID end
 end
 
@@ -58,37 +72,57 @@ local function stitchedMap()
 end
 
 local route, walk, drawnRoute, overlay, drawnMap, drawnWidth, drawnHeight, drawnAPI, drawnArt
-local drawnIndex,drawnX,drawnY,drawnZ
+local drawnIndex, drawnX, drawnY, drawnZ, drawnScale
 local painter, endpoint, drawnManual
 local manual
+local boundsCMap, boundsCache = nil, {}
+
+local function mapBounds(mapID)
+    if C_Map ~= boundsCMap then
+        boundsCMap, boundsCache = C_Map, {}
+    end
+    local b = boundsCache[mapID]
+    if b then return b end
+    local nw, se = mapPoint(mapID, 0, 0), mapPoint(mapID, 1, 1)
+    if not nw or not se or se.map ~= nw.map or se.x == nw.x or se.y == nw.y then return nil end
+    b = {map = nw.map, nwX = nw.x, nwY = nw.y, invDx = 1 / (se.x - nw.x), invDy = 1 / (se.y - nw.y)}
+    boundsCache[mapID] = b
+    return b
+end
+
 local function clearMap()
     if painter then painter:clear() end
     if endpoint then endpoint:hide() end
 end
+
 local function drawMap()
     local map = WorldMapFrame
     if not map or not map:IsShown() or not map.GetCanvas then return end
     local canvas, mapID = map:GetCanvas(), map:GetMapID()
     if not canvas or not mapID then return end
     local w, h = canvas:GetWidth(), canvas:GetHeight()
+    -- Zooming scales the canvas (OpenMap goes much deeper than Blizzard): the route counters it.
+    local scale = canvas.GetScale and canvas:GetScale() or 1
     local api = stitchedMap()
     local art = api and api.ArtTopLevel()
-    local path=walk and walk.visible and walk or nil
-    local nextIndex=path and path.nextIndex
-    local head=path and path.head
-    if path == drawnRoute and nextIndex==drawnIndex and (not head or (drawnX==head.x and drawnY==head.y and drawnZ==head.z))
+    local path = walk and walk.visible and walk or nil
+    local nextIndex = path and path.nextIndex
+    local head = path and path.head
+    local isManual = manual ~= nil
+    if path == drawnRoute and nextIndex == drawnIndex and (not head or (drawnX == head.x and drawnY == head.y and drawnZ == head.z))
         and mapID == drawnMap and w == drawnWidth and h == drawnHeight
-        and api == drawnAPI and art == drawnArt and drawnManual == (manual ~= nil) then return end
+        and api == drawnAPI and art == drawnArt and drawnManual == isManual
+        and scale == drawnScale then return end
     drawnRoute, drawnMap, drawnWidth, drawnHeight = path, mapID, w, h
-    drawnIndex,drawnX,drawnY=nextIndex,head and head.x,head and head.y
-    drawnZ=head and head.z
-    drawnAPI, drawnArt, drawnManual = api, art, manual ~= nil
+    drawnIndex, drawnX, drawnY = nextIndex, head and head.x, head and head.y
+    drawnZ = head and head.z
+    drawnAPI, drawnArt, drawnManual, drawnScale = api, art, isManual, scale
     if not path or w <= 0 or h <= 0 then clearMap(); return end
 
-    local nw, se
+    local b
     if not api then
-        nw, se = mapPoint(mapID, 0, 0), mapPoint(mapID, 1, 1)
-        if not nw or not se or se.map ~= nw.map or se.x == nw.x or se.y == nw.y then
+        b = mapBounds(mapID)
+        if not b then
             drawnMap = nil -- The map art can appear before its bounds are available.
             clearMap()
             return
@@ -105,30 +139,33 @@ local function drawMap()
     overlay:SetClipsChildren(not api)
     local levels = map.GetPinFrameLevelsManager and map:GetPinFrameLevelsManager()
     local level = levels and levels:GetValidFrameLevel("PIN_FRAME_LEVEL_QUEST_BLOB")
-    overlay:SetFrameLevel(math.max(level or canvas:GetFrameLevel() + 1, art and art + 1 or 0))
+    overlay:SetFrameLevel(max(level or canvas:GetFrameLevel() + 1, art and art + 1 or 0))
 
+    local points = path.points
+    local bMap, nwX, nwY, invDx, invDy
+    if b then bMap, nwX, nwY, invDx, invDy = b.map, b.nwX, b.nwY, b.invDx, b.invDy end
     local prevU, prevV, prevMap = nil, nil, nil
-    painter:begin()
-    local first=nextIndex-(path.join and 2 or 1)
-    for i=first,#route do
-        local point=i==first and head or (i<nextIndex and path.join or route[i])
+    painter:begin(scale)
+    local first = nextIndex - (path.join and 2 or 1)
+    for i = first, #points do
+        local point = i == first and head or (i < nextIndex and path.join or points[i])
         local u, v
         if api then
             u, v = api.CanvasFromWorldPos(point.map, point.x, point.y)
-        elseif point.map == nw.map then
+        elseif point.map == bMap then
             -- UnitPosition x increases northward and y westward. Canvas u is horizontal.
-            u, v = (point.y - nw.y) / (se.y - nw.y), (point.x - nw.x) / (se.x - nw.x)
+            u, v = (point.y - nwY) * invDy, (point.x - nwX) * invDx
         end
         if prevU and u and v and prevMap == point.map and (prevU ~= u or prevV ~= v)
-            and (api or (math.max(prevU, u) >= 0 and math.min(prevU, u) <= 1
-                and math.max(prevV, v) >= 0 and math.min(prevV, v) <= 1)) then
+            and (api or ((prevU >= 0 or u >= 0) and (prevU <= 1 or u <= 1)
+                and (prevV >= 0 or v >= 0) and (prevV <= 1 or v <= 1))) then
             painter:segment(prevU * w, -prevV * h, u * w, -v * h)
         end
         prevU, prevV, prevMap = u, v, point.map
     end
     painter:finish()
     if prevU and prevV and (api or (fraction(prevU) and fraction(prevV))) then
-        endpoint:place(overlay, "TOPLEFT", prevU*w, -prevV*h, manual ~= nil)
+        endpoint:place(overlay, "TOPLEFT", prevU * w, -prevV * h, isManual, scale)
     else endpoint:hide() end
 end
 
@@ -140,49 +177,52 @@ local retry = false
 local searching, replacingDeviation, offPathAge = false, false, 0
 -- Public API: another addon showing the arrow (never saved), last step announced, arrival announced.
 local arrowHost, announcedStep, arrivedStep
+local cachedPos, routeUpdated = nil, false
 
 local L = ns.L
 local function notice(message) print("|cffffce75EZpex|r — " .. message) end
-local function squared(a,b)
-    if not a or not b or a.map ~= b.map then return math.huge end
-    return (a.x-b.x)^2 + (a.y-b.y)^2
+local function squared(a, b)
+    if not a or not b or a.map ~= b.map then return huge end
+    local dx, dy = a.x - b.x, a.y - b.y
+    return dx * dx + dy * dy
 end
-local function samePoint(a,b)
-    return a==b or (a and b and a.map==b.map and a.x==b.x and a.y==b.y and a.z==b.z)
+local function samePoint(a, b)
+    return a == b or (a and b and a.map == b.map and a.x == b.x and a.y == b.y and a.z == b.z)
 end
 local failures = {
-    ["different-map"]=L.ERR_DIFFERENT_MAP,
-    ["no-position"]=L.ERR_NO_POSITION,
-    ["nodata"]=L.ERR_NODATA,
-    ["outside"]=L.ERR_OUTSIDE,
-    ["offmesh"]=L.ERR_OFFMESH,
-    ["unreachable"]=L.ERR_UNREACHABLE,
+    ["different-map"] = L.ERR_DIFFERENT_MAP,
+    ["no-position"] = L.ERR_NO_POSITION,
+    ["nodata"] = L.ERR_NODATA,
+    ["outside"] = L.ERR_OUTSIDE,
+    ["offmesh"] = L.ERR_OFFMESH,
+    ["unreachable"] = L.ERR_UNREACHABLE,
 }
 local function updateTracker()
     local text = routeError or travelText or (not manual and current and current.detail)
     local nextTitle = not manual and following and following.title or nil
-    if manual and current then nextTitle=current.title end
+    if manual and current then nextTitle = current.title end
     ns.UpdateTracker({
-        mode=manual and L.MODE_GPS or nil,
-        title=manual and L.GO_MARKED or (current and current.title) or emptyMessage or L.NO_QUEST_LOG,
-        detail=text, nextTitle=nextTitle, note=not manual and current and current.note or nil,
+        mode = manual and L.MODE_GPS or nil,
+        title = manual and L.GO_MARKED or (current and current.title) or emptyMessage or L.NO_QUEST_LOG,
+        detail = text, nextTitle = nextTitle, note = not manual and current and current.note or nil,
     })
 end
 
 local function onRoute(points, reason)
-    local returnedToPath=replacingDeviation and walk and walk.visible and not walk.offPath
-    searching,replacingDeviation,offPathAge=false,false,0
+    routeUpdated = true
+    local returnedToPath = replacingDeviation and walk and walk.visible and not walk.offPath
+    searching, replacingDeviation, offPathAge = false, false, 0
     if returnedToPath then return end
-    route=points
-    walk=ns.NewWalkProgress(points)
+    route = points
+    walk = ns.NewWalkProgress(points)
     if walk then walk:update(playerWorldCoordinates()) end
-    routeError=nil
-    retry=false
-    if not points and reason~="no-destination" then
-        routeError=failures[reason] or L.ERR_UNREACHABLE
-        retry=true
+    routeError = nil
+    retry = false
+    if not points and reason ~= "no-destination" then
+        routeError = failures[reason] or L.ERR_UNREACHABLE
+        retry = true
     elseif points and manual and manual.announce then
-        manual.announce=nil
+        manual.announce = nil
         notice(L.DETOUR)
     end
     updateTracker()
@@ -192,73 +232,80 @@ end
 local function leftPath(pos)
     -- After leaving a previously valid path, allow a new search even if the
     -- player backtracked to its original start. Do not loop on an unusable result.
-    return not searching and walk and walk.visible and walk.offPath and offPathAge>=0.75
-        and pos and (walk.wasOnPath or squared(lastAttempt,pos)>6^2)
+    return not searching and walk and walk.visible and walk.offPath and offPathAge >= 0.75
+        and pos and (walk.wasOnPath or squared(lastAttempt, pos) > 36)
 end
 
-local function refreshTravel(force)
-    local pos=playerPosition()
-    local goal=manual or (current and current.point)
-    local key=manual and "manual" or (current and current.key)
+local function refreshTravel(force, pos)
+    travelAge = 0
+    if pos == nil then pos = playerPosition() end
+    local goal = manual or (current and current.point)
+    local key = manual and "manual" or (current and current.key)
     local leg, instruction
-    if goal and pos then leg,instruction=ns.TravelLeg(pos,goal,db.hearth,db.travel) end
-    travelText=instruction
-    if goal and not pos then travelText=L.ERR_NO_POSITION end
-    if goal and not pos and key==activeKey then updateTracker(); return end
-    local changed=key~=activeKey or not samePoint(leg,walkTarget)
-        or (leg and pos and lastAttempt and lastAttempt.map~=pos.map)
-    local deviated=leftPath(pos)
-    local retryDue=retry and pos and leg and squared(lastAttempt,pos)>12^2
+    if goal and pos then leg, instruction = ns.TravelLeg(pos, goal, db.hearth, db.travel) end
+    travelText = instruction
+    if goal and not pos then travelText = L.ERR_NO_POSITION end
+    if goal and not pos and key == activeKey then updateTracker(); return end
+    local changed = key ~= activeKey or not samePoint(leg, walkTarget)
+        or (leg and pos and lastAttempt and lastAttempt.map ~= pos.map)
+    local deviated = leftPath(pos)
+    local retryDue = retry and pos and leg and squared(lastAttempt, pos) > 144
+    routeUpdated = false
     if changed or (not searching and (force or deviated or retryDue)) then
-        if changed then route,walk=nil,nil end
-        activeKey,walkTarget,lastAttempt=key,leg,pos
-        searching,replacingDeviation,offPathAge=true,not changed and deviated,0
-        routeError,retry=nil,false
-        nav:setTargets(not manual and leg or nil,manual and leg or nil)
+        if changed then route, walk = nil, nil end
+        activeKey, walkTarget, lastAttempt = key, leg, pos
+        searching, replacingDeviation, offPathAge = true, not changed and deviated, 0
+        routeError, retry = nil, false
+        cachedPos = pos
+        nav:setTargets(not manual and leg or nil, manual and leg or nil)
+        cachedPos = nil
     end
-    updateTracker()
-    drawMap()
+    if not routeUpdated then
+        updateTracker()
+        drawMap()
+    end
 end
 
 -- For /ezpex diag: when the plan was last computed and the recent events.
 local plannedAt, recentEvents = nil, {}
-local function refreshPlan(force)
+local function refreshPlan(force, pos)
     if not db then return end
-    dirty,planAge=false,0
-    plannedAt=read(GetTime)
-    local steps,message
-    steps,message,readyPoints=ns.JournalPlan(playerPosition(),db.gap)
-    current,following,emptyMessage=steps and steps[1],steps and steps[2],message
-    refreshTravel(force)
+    dirty, planAge = false, 0
+    plannedAt = read(GetTime)
+    if pos == nil then pos = playerPosition() end
+    local steps, message
+    steps, message, readyPoints = ns.JournalPlan(pos, db.gap)
+    current, following, emptyMessage = steps and steps[1], steps and steps[2], message
+    refreshTravel(force, pos)
     if ns.RefreshOptions then ns.RefreshOptions() end
 end
 
 function ns.Options() return db end
 function ns.ChangeGap(delta)
-    db.gap=math.max(0,math.min(60,db.gap+delta))
+    db.gap = max(0, min(60, db.gap + delta))
     refreshPlan(false)
 end
 function ns.SetHearth(enabled)
-    db.hearth=enabled
+    db.hearth = enabled
     refreshTravel(true)
     if ns.RefreshOptions then ns.RefreshOptions() end
 end
 function ns.SetArrow(enabled)
-    db.arrow=enabled
+    db.arrow = enabled
     if ns.RefreshOptions then ns.RefreshOptions() end
 end
 function ns.ChangeRouteTheme(delta)
-    local themes=ns.RouteStyle.themes
-    local i=(ns.RouteStyle.current.index-1+delta)%#themes+1
-    db.theme=ns.SetRouteTheme(themes[i].key)
-    drawnRoute=nil
+    local themes = ns.RouteStyle.themes
+    local i = (ns.RouteStyle.current.index - 1 + delta) % #themes + 1
+    db.theme = ns.SetRouteTheme(themes[i].key)
+    drawnRoute = nil
     if ns.ResetMinimapRoute then ns.ResetMinimapRoute() end
     drawMap()
     if ns.RefreshOptions then ns.RefreshOptions() end
 end
 function ns.ResumeQuests()
     if not manual then return end
-    manual=nil
+    manual = nil
     refreshPlan(true)
 end
 
@@ -278,7 +325,7 @@ local function onMapClick(canvas, button)
     end
     if not goal then return false end
     manual = goal
-    manual.announce=true
+    manual.announce = true
     refreshTravel(true)
     return true
 end
@@ -289,106 +336,116 @@ local function attachMap()
     if not hooked and map and map.AddCanvasClickHandler and map.GetNormalizedCursorPosition then
         -- Shortest Path Forever uses 1001 for the same gesture.
         map:AddCanvasClickHandler(onMapClick, 1002)
+        -- Redrawn at each zoom step rather than at the next tick, so the route never lags the map.
+        if hooksecurefunc and map.OnCanvasScaleChanged then hooksecurefunc(map, "OnCanvasScaleChanged", drawMap) end
         hooked = true
     end
 end
 
 local driver = CreateFrame("Frame")
-local journalEvents={
-    "QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
-    "QUEST_WATCH_UPDATE","QUEST_WATCH_LIST_CHANGED","PLAYER_LEVEL_UP","BAG_UPDATE_DELAYED","ZONE_CHANGED_NEW_AREA",
-    "ZONE_CHANGED","ZONE_CHANGED_INDOORS","PLAYER_REGEN_ENABLED",
+local journalEvents = {
+    "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
+    "QUEST_WATCH_UPDATE", "QUEST_WATCH_LIST_CHANGED", "PLAYER_LEVEL_UP", "BAG_UPDATE_DELAYED", "ZONE_CHANGED_NEW_AREA",
+    "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "PLAYER_REGEN_ENABLED",
 }
-local travelEvents={"TAXIMAP_OPENED","HEARTHSTONE_BOUND","PLAYER_BIND_CHANGED",
-    "UNIT_SPELLCAST_SUCCEEDED","PLAYER_CONTROL_GAINED","PLAYER_CONTROL_LOST"}
+local travelEvents = {"TAXIMAP_OPENED", "HEARTHSTONE_BOUND", "PLAYER_BIND_CHANGED",
+    "PLAYER_CONTROL_GAINED", "PLAYER_CONTROL_LOST"}
 driver:RegisterEvent("PLAYER_ENTERING_WORLD")
 driver:RegisterEvent("ADDON_LOADED")
-for _,event in ipairs(journalEvents) do pcall(driver.RegisterEvent,driver,event) end
-for _,event in ipairs(travelEvents) do pcall(driver.RegisterEvent,driver,event) end
-driver:SetScript("OnEvent",function(_,event,...)
-    if event=="ADDON_LOADED" then
-        if nav and (...)=="Blizzard_WorldMap" then attachMap() end
+for _, event in ipairs(journalEvents) do pcall(driver.RegisterEvent, driver, event) end
+for _, event in ipairs(travelEvents) do pcall(driver.RegisterEvent, driver, event) end
+driver:SetScript("OnEvent", function(_, event, ...)
+    if event == "ADDON_LOADED" then
+        if nav and (...) == "Blizzard_WorldMap" then attachMap() end
         return
     end
-    if event=="PLAYER_ENTERING_WORLD" then
-        EZpexCharacter=type(EZpexCharacter)=="table" and EZpexCharacter or {}
-        db=EZpexCharacter
-        db.mode,db.guide=nil,nil -- the Guide mode was removed on 04.12.2026
-        db.gap=math.max(0,math.min(60,tonumber(db.gap) or 2))
-        db.hearth=db.hearth==true
-        db.arrow=db.arrow==true
-        db.travel=type(db.travel)=="table" and db.travel or {}
-        if ns.SetRouteTheme then db.theme=ns.SetRouteTheme(db.theme) end
+    if event == "PLAYER_ENTERING_WORLD" then
+        EZpexCharacter = type(EZpexCharacter) == "table" and EZpexCharacter or {}
+        db = EZpexCharacter
+        db.mode, db.guide = nil, nil -- the Guide mode was removed on 04.12.2026
+        db.gap = max(0, min(60, tonumber(db.gap) or 2))
+        db.hearth = db.hearth == true
+        db.arrow = db.arrow == true
+        db.travel = type(db.travel) == "table" and db.travel or {}
+        if ns.SetRouteTheme then db.theme = ns.SetRouteTheme(db.theme) end
         if not nav then
-            nav=ns.NewNavigation(ns.Path,playerPosition,onRoute,function()
-                return {profile=read(UnitFactionGroup,"player")}
+            nav = ns.NewNavigation(ns.Path, function() return cachedPos or playerPosition() end, onRoute, function()
+                return {profile = read(UnitFactionGroup, "player")}
             end)
         end
         ns.InitMinimapButton()
         attachMap()
     end
     if not nav then return end
-    if event=="UNIT_SPELLCAST_SUCCEEDED" and (...)~="player" then return end
-    table.insert(recentEvents,1,{event=event,time=read(GetTime)})
-    recentEvents[13]=nil
-    if ns.TravelEvent then ns.TravelEvent(event,playerPosition(),db.travel,...) end
-    if event=="PLAYER_ENTERING_WORLD" then refreshPlan(true)
-    elseif event=="PLAYER_REGEN_ENABLED" and retry then
+    table.insert(recentEvents, 1, {event = event, time = read(GetTime)})
+    recentEvents[13] = nil
+    if ns.TravelEvent and (event == "HEARTHSTONE_BOUND" or event == "PLAYER_BIND_CHANGED" or event == "TAXIMAP_OPENED") then
+        ns.TravelEvent(event, event == "HEARTHSTONE_BOUND" and playerPosition() or nil, db.travel, ...)
+    end
+    if event == "PLAYER_ENTERING_WORLD" then refreshPlan(true)
+    elseif event == "PLAYER_REGEN_ENABLED" and retry then
         refreshTravel(true)
-    elseif event~="UNIT_SPELLCAST_SUCCEEDED" then dirty=true end
+    else dirty = true end
 end)
 
-driver:SetScript("OnUpdate",function(_,dt)
+driver:SetScript("OnUpdate", function(_, dt)
     if not nav then return end
     if walk then walk:update(playerWorldCoordinates()) end
-    if walk and walk.visible and walk.offPath then offPathAge=offPathAge+dt else offPathAge=0 end
+    if walk and walk.visible and walk.offPath then offPathAge = offPathAge + dt else offPathAge = 0 end
     ns.UpdateMinimap(walk, manual ~= nil)
     if ns.UpdateArrow then
         ns.UpdateArrow(db.arrow and not arrowHost and walk or nil, manual and L.MARKED or (current and current.title), dt)
     end
-    planAge,travelAge,drawAge=planAge+dt,travelAge+dt,drawAge+dt
-    if drawAge<0.25 then return end
-    drawAge=0
+    planAge, travelAge, drawAge = planAge + dt, travelAge + dt, drawAge + dt
+    if drawAge < 0.25 then return end
+    drawAge = 0
     if ns.AnnounceGuide then ns.AnnounceGuide() end
-    local pos=playerPosition()
-    if manual and squared(manual,pos)<=8^2 then
-        local endpoint=route and route[#route]
-        if not endpoint or not pos.z or not endpoint.z or math.abs(pos.z-endpoint.z)<=8 then ns.ResumeQuests() end
+    local pos = playerPosition()
+    if manual and squared(manual, pos) <= 64 then
+        local lastPoint = route and route[#route]
+        if not lastPoint or not pos.z or not lastPoint.z or abs(pos.z - lastPoint.z) <= 8 then
+            ns.ResumeQuests()
+            pos = nil
+        end
     end
-    if dirty and planAge>=0.45 then refreshPlan(false) end
-    if travelAge>=3 or leftPath(pos) then
-        travelAge=0
-        if readyPoints and #readyPoints>0 and not manual and current and not current.localTurnIn
-            and ns.HasNearbyTurnIn(pos,readyPoints) then
-            refreshPlan(false)
-        elseif manual or current then refreshTravel(false) end
+    if dirty and planAge >= 0.45 then
+        refreshPlan(false, pos)
+    elseif travelAge >= 3 or leftPath(pos) then
+        if readyPoints and #readyPoints > 0 and not manual and current and not current.localTurnIn
+            and ns.HasNearbyTurnIn(pos, readyPoints) then
+            refreshPlan(false, pos)
+        elseif manual or current then
+            refreshTravel(false, pos)
+        else
+            travelAge = 0
+        end
     end
     drawMap()
 end)
 
-SLASH_EZPEX1="/ezpex"
-SLASH_EZPEX2="/eznav"
+SLASH_EZPEX1 = "/ezpex"
+SLASH_EZPEX2 = "/eznav"
 local function command(input)
     if not db then return end
-    local cmd=(input or ""):lower():match("^%s*(.-)%s*$")
+    local cmd = (input or ""):lower():match("^%s*(.-)%s*$")
     -- French and English words work on every client.
-    if cmd=="reprendre" or cmd=="resume" then ns.ResumeQuests()
-    elseif cmd=="fleche" or cmd=="flèche" or cmd=="arrow" then ns.SetArrow(not db.arrow)
-    elseif cmd=="diag" then
+    if cmd == "reprendre" or cmd == "resume" then ns.ResumeQuests()
+    elseif cmd == "fleche" or cmd == "flèche" or cmd == "arrow" then ns.SetArrow(not db.arrow)
+    elseif cmd == "diag" then
         -- Keep the step shown on screen before recomputing: a stale plan only
         -- shows as a difference between the two.
-        local now=read(GetTime)
-        local shown=current and {title=current.title,quest=current.questID,kind=current.kind,
-            ready=current.readyToTurnIn} or nil
-        db.diag=ns.JournalDiagnostics(playerPosition(),db.gap)
-        db.diag.shown,db.diag.manual=shown,manual~=nil
-        db.diag.planAge=plannedAt and now and now-plannedAt
-        db.diag.events={}
-        for i,e in ipairs(recentEvents) do db.diag.events[i]={event=e.event,ago=now and e.time and now-e.time} end
+        local now = read(GetTime)
+        local shown = current and {title = current.title, quest = current.questID, kind = current.kind,
+            ready = current.readyToTurnIn} or nil
+        db.diag = ns.JournalDiagnostics(playerPosition(), db.gap)
+        db.diag.shown, db.diag.manual = shown, manual ~= nil
+        db.diag.planAge = plannedAt and now and now - plannedAt
+        db.diag.events = {}
+        for i, e in ipairs(recentEvents) do db.diag.events[i] = {event = e.event, ago = now and e.time and now - e.time} end
         notice(L.DIAG:format(#db.diag.quests))
     else ns.ToggleOptions() end
 end
-SlashCmdList.EZPEX=command
+SlashCmdList.EZPEX = command
 
 -- Public read-only API for other addons (Dropamine shows the arrow in its own
 -- widget). Coordinates and distances are world units, as UnitPosition returns.
@@ -423,19 +480,29 @@ local function guide()
     return state
 end
 
--- Announce step changes and arrivals four times per second.
+-- Announce step changes and arrivals four times per second without allocating
+-- a guide table on ticks where nothing changed.
 function ns.AnnounceGuide()
     local key = manual or (current and current.key) or nil
     if key ~= announcedStep then
         announcedStep, arrivedStep = key, nil
-        local state = guide()
-        trigger("EZpex.StepChanged", state and state.label, state and state.mode)
+        local label = key and (manual and L.MARKED or current.title) or nil
+        local mode = key and (manual and "manual" or "quest") or nil
+        trigger("EZpex.StepChanged", label, mode)
     end
-    if key and key ~= arrivedStep then
-        local state = guide()
-        if state and state.arrived then
-            arrivedStep = key
-            trigger("EZpex.Arrived", state.label, state.mode)
+    if key and key ~= arrivedStep and not travelText then
+        local path = walk and walk.visible and walk.head and walk.head.x and walk or nil
+        if path and ns.ArrowScan then
+            local limit = ns.ARROW_ARRIVED or 4
+            local points = path.points
+            local lastPt = points and points[#points]
+            if not lastPt or lastPt.map ~= path.head.map or squared(path.head, lastPt) < limit * limit then
+                local _, _, remaining = ns.ArrowScan(path)
+                if remaining < limit then
+                    arrivedStep = key
+                    trigger("EZpex.Arrived", manual and L.MARKED or current.title, manual and "manual" or "quest")
+                end
+            end
         end
     end
 end

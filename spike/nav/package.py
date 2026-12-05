@@ -10,6 +10,7 @@ from xml.etree import ElementTree
 from journal_data import build_journal_data, build_lang_names
 from locales import TRANSLATED, localized_notes
 from media_data import build_media
+from merge import merge
 from travel_data import build_travel
 
 
@@ -95,7 +96,7 @@ def build(addons, stage):
                 shutil.copyfile(nav / notice, target / notice)
         else:
             entries += ["## SavedVariablesPerCharacter: EZpexCharacter", *localized_notes(),
-                        "## Version: 0.3.2"]
+                        "## Version: 0.4.0"]
             entries.append("terrain.lua")
         for source in scripts(toc):
             checksum = terrain_files.pop(source, None)
@@ -137,6 +138,7 @@ def main():
         stage = Path(temporary) / "addons"
         stage.mkdir()
         build(addons, stage)
+        merge(stage)
         stage.replace(dest)
     print(dest)
 

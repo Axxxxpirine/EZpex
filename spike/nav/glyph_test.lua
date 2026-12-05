@@ -48,7 +48,7 @@ end
 if arg[1] then
     scan("enUS", arg[1] .. "/EZpex/journal-data.lua")
     for code in pairs(ALLOWED) do
-        if code ~= "enUS" then scan(code, arg[1] .. "/EZpex_Lang_" .. code .. "/Names.lua") end
+        if code ~= "enUS" then scan(code, arg[1] .. "/EZpex/Lang/Names-" .. code .. ".lua") end
     end
     local code, n = "enUS", 0
     for line in assert(io.open(arg[1] .. "/EZpex/TravelPlanner.lua")):lines() do

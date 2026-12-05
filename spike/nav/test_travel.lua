@@ -46,6 +46,11 @@ for _, reject in ipairs({"disabled", "missing", "unusable", "cooldown", "unknown
     assert(state ~= "hearth", "suggested an unavailable hearth: " .. reject)
 end
 hasStone, usable, enabled, start, duration, dead = 1, true, 1, 0, 0, false
+-- Global cooldown (1.5s) must not look like the 1-hour hearthstone cooldown.
+start, duration = now, 1.5
+point, label, state = leg(stormwind, inn, true)
+assert(not point and state == "hearth", "GCD must not disable hearthstone suggestion")
+start, duration = 0, 0
 bind = "Auberge locale"
 point, label, state = leg(stormwind, inn, true)
 assert(state ~= "hearth", "guessed an unknown bind")

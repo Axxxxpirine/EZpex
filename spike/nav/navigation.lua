@@ -2,6 +2,8 @@
 -- until arrival or cancellation. Every new leg starts at the player's position.
 local _, namespace = ...
 
+local abs, floor, max, min, sqrt = math.abs, math.floor, math.max, math.min, math.sqrt
+
 local function newNavigation(engine, getPosition, onRoute, getWalkOptions)
     local navigation = {}
     local quest, manual, pending
@@ -68,57 +70,79 @@ end
 -- Track progress on the original terrain path. A player can cut a corner or
 -- miss several vertices between frames, but crossing a later road must not
 -- skip the intervening walk.
-local function project(a,b,x,y,z,minT)
-    local dx,dy=b.x-a.x,b.y-a.y
-    local dz=(z and a.z and b.z) and b.z-a.z or 0
-    local height=(z and a.z and b.z) and z-a.z or 0
-    local len=dx*dx+dy*dy+dz*dz
-    local t=len>0 and ((x-a.x)*dx+(y-a.y)*dy+height*dz)/len or 1
-    t=math.max(minT,math.min(1,t))
-    local px,py=a.x+t*dx,a.y+t*dy
-    return t,(x-px)^2+(y-py)^2+(height-t*dz)^2,px,py
+local function project(a, b, x, y, z, minT)
+    local dx, dy = b.x - a.x, b.y - a.y
+    local dz, height = 0, 0
+    if z and a.z and b.z then
+        dz, height = b.z - a.z, z - a.z
+    end
+    local len = dx * dx + dy * dy + dz * dz
+    local t = len > 0 and ((x - a.x) * dx + (y - a.y) * dy + height * dz) / len or 1
+    if t < minT then t = minT elseif t > 1 then t = 1 end
+    local px, py = a.x + t * dx, a.y + t * dy
+    local ex, ey, ez = x - px, y - py, height - t * dz
+    return t, ex * ex + ey * ey + ez * ez, px, py
 end
 
 local function newWalkProgress(points)
     if not points or not points[1] then return end
-    local first=points[1]
-    local walk={points=points, nextIndex=math.min(2,#points), fraction=0,
-        head={}, projected={}, visible=false}
-    function walk:update(x,y,z,map)
-        if z==0 then z=nil end -- Forever can report a placeholder height indoors.
-        local head=self.head
-        if head.x==x and head.y==y and head.z==z and head.map==map then return end
-        local previousX,previousY=head.x or first.x,head.y or first.y
-        head.x,head.y,head.z,head.map=x,y,z,map
-        self.visible=false
-        if not x or map~=first.map then return end
-        local step=math.sqrt((x-previousX)^2+(y-previousY)^2)
-        local i=self.nextIndex
-        local a,b=points[math.max(1,i-1)],points[i]
-        local t,dist,px,py=project(a,b,x,y,z,self.fraction)
-        while i<#points do
-            local nextPoint=points[i+1]
-            if nextPoint.map~=map or (x-b.x)^2+(y-b.y)^2>(step+8)^2 then break end
-            local u,nextDist,nx,ny=project(b,nextPoint,x,y,z,0)
-            if not (t==1 and dist<0.25) and (u<=0 or nextDist>=dist) then break end
-            i=i+1
-            b,t,dist,px,py=nextPoint,u,nextDist,nx,ny
+    local first = points[1]
+    local nPoints = #points
+    -- Precompute remaining walking distance from each vertex on the same map so
+    -- ArrowScan stays O(1) per call instead of scanning the entire route.
+    local suffix = {}
+    suffix[nPoints] = 0
+    for k = nPoints - 1, 1, -1 do
+        local a, b = points[k], points[k + 1]
+        if a.map == b.map then
+            local dx, dy = b.x - a.x, b.y - a.y
+            suffix[k] = sqrt(dx * dx + dy * dy) + suffix[k + 1]
+        else
+            suffix[k] = 0
+        end
+    end
+    local walk = {
+        points = points, suffix = suffix, nextIndex = min(2, nPoints), fraction = 0,
+        head = {}, projected = {}, visible = false,
+    }
+    function walk:update(x, y, z, map)
+        if z == 0 then z = nil end -- Forever can report a placeholder height indoors.
+        local head = self.head
+        if head.x == x and head.y == y and head.z == z and head.map == map then return end
+        local previousX, previousY = head.x or first.x, head.y or first.y
+        head.x, head.y, head.z, head.map = x, y, z, map
+        self.visible = false
+        if not x or map ~= first.map then return end
+        local sdx, sdy = x - previousX, y - previousY
+        local step = sqrt(sdx * sdx + sdy * sdy)
+        local maxCornerSq = (step + 8) * (step + 8)
+        local i = self.nextIndex
+        local a, b = points[i > 1 and i - 1 or 1], points[i]
+        local t, dist, px, py = project(a, b, x, y, z, self.fraction)
+        while i < nPoints do
+            local nextPoint = points[i + 1]
+            local cdx, cdy = x - b.x, y - b.y
+            if nextPoint.map ~= map or cdx * cdx + cdy * cdy > maxCornerSq then break end
+            local u, nextDist, nx, ny = project(b, nextPoint, x, y, z, 0)
+            if not (t == 1 and dist < 0.25) and (u <= 0 or nextDist >= dist) then break end
+            i = i + 1
+            b, t, dist, px, py = nextPoint, u, nextDist, nx, ny
         end
         -- A small lateral detour or change of height shouldn't blank either map.
         -- Separate the decision to request a new path from its presentation.
-        self.visible=true
-        local tolerance=self.offPath and 8 or 12
-        self.offPath=dist>tolerance*tolerance
+        self.visible = true
+        local tolerance = self.offPath and 8 or 12
+        self.offPath = dist > tolerance * tolerance
         if not self.offPath then
-            self.nextIndex,self.fraction=i,t
-            self.wasOnPath=true
-        elseif i~=self.nextIndex then
+            self.nextIndex, self.fraction = i, t
+            self.wasOnPath = true
+        elseif i ~= self.nextIndex then
             -- Keep the connector on the same segment until the match is reliable.
-            i=self.nextIndex
-            t,dist,px,py=project(points[math.max(1,i-1)],points[i],x,y,z,self.fraction)
+            i = self.nextIndex
+            t, dist, px, py = project(points[i > 1 and i - 1 or 1], points[i], x, y, z, self.fraction)
         end
-        self.projected.x,self.projected.y,self.projected.map=px,py,map
-        self.join=t<1 and self.projected or nil
+        self.projected.x, self.projected.y, self.projected.map = px, py, map
+        self.join = t < 1 and self.projected or nil
     end
     return walk
 end
@@ -137,54 +161,69 @@ local HOLD = 16   -- yd walked over a hole at the floor's height before giving i
 
 local function newFloorFollower(surfacesAt)
     local follower = {}
-    local z, lastX, lastY, lastMap, held = nil, nil, nil, nil, 0
-    local out, areas, candidates = {}, {}, {}
+    local z, lastX, lastY, lastMap, held, loaded = nil, nil, nil, nil, 0, false
+    local out, areas, candidates, candCount = {}, {}, {}, 0
 
     function follower:update(map, x, y)
         if not (map and x and y) then return end
-        local moved = lastMap == map and lastX and math.sqrt((x-lastX)^2 + (y-lastY)^2)
+        if loaded and lastMap == map and lastX == x and lastY == y then return end
+        local moved
+        if lastMap == map and lastX then
+            local dx, dy = x - lastX, y - lastY
+            moved = dx == 0 and dy == 0 and 0 or sqrt(dx * dx + dy * dy)
+        end
         lastX, lastY, lastMap = x, y, map
         if not moved or moved > JUMP then z, held = nil, 0 end
         local n = surfacesAt(map, x, y, out, areas)
-        if not n then return end -- the cluster is still loading: keep the last floor
+        if not n then
+            loaded = false
+            return -- the cluster is still loading: keep the last floor
+        end
+        loaded = true
         -- Ground outside any building, under a surface that belongs to one, is
         -- the buried terrain of a city (or the ground under a bridge).
         local top
         for i = 1, n do
             if (areas[i] or 0) > 0 and (not top or out[i] > top) then top = out[i] end
         end
-        for i = #candidates, 1, -1 do candidates[i] = nil end
+        candCount = 0
         for i = 1, n do
-            local indoor = math.floor((out[-i] or 0) / 2) % 2 == 1
+            local indoor = floor((out[-i] or 0) / 2) % 2 == 1
             if not (top and out[i] < top and (areas[i] or 0) == 0 and not indoor) then
-                candidates[#candidates + 1] = out[i]
+                candCount = candCount + 1
+                candidates[candCount] = out[i]
             end
         end
         if z then
             -- A building's floor wins over the buried ground when both are in reach.
-            local reach, best = SAME + SLOPE * (moved or 0)
-            for _, h in ipairs(candidates) do
-                if math.abs(h - z) <= reach and (not best or math.abs(h - z) < math.abs(best - z)) then best = h end
+            local reach, best, bestDist = SAME + SLOPE * (moved or 0), nil, nil
+            for i = 1, candCount do
+                local h = candidates[i]
+                local d = abs(h - z)
+                if d <= reach and (not best or d < bestDist) then best, bestDist = h, d end
             end
-            for i = 1, n do
-                if not best or math.abs(out[i] - z) < math.abs(best - z) then best = out[i] end
+            if not best then
+                for i = 1, n do
+                    local d = abs(out[i] - z)
+                    if d <= reach and (not best or d < bestDist) then best, bestDist = out[i], d end
+                end
             end
-            if best and math.abs(best - z) <= reach then
+            if best then
                 z, held = best, 0
             else
                 held = held + (moved or 0)
                 if held > HOLD then z, held = nil, 0 end
             end
         end
-        if not z and #candidates == 1 then z = candidates[1] end
+        if not z and candCount == 1 then z = candidates[1] end
     end
 
     -- The followed height, or nil with the surfaces the player may stand on.
     function follower:height()
         if z then return z end
-        if #candidates > 0 then
+        if candCount > 0 then
             local floors = {}
-            for i, h in ipairs(candidates) do floors[i] = h end
+            for i = 1, candCount do floors[i] = candidates[i] end
             return nil, floors
         end
     end

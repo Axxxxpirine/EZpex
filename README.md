@@ -19,7 +19,7 @@ EZpex suit automatiquement la langue du client de jeu. Il gère 10 langues : ang
 
 - L'interface d'EZpex (réglages, suivi, flèche, messages) est traduite dans `spike/nav/locale.lua`.
 - Les noms des quêtes, PNJ, objets et lieux et les indications de voyage viennent des traductions de Polestar.
-- Chaque langue a un paquet de noms `EZpex_Lang_<langue>`, chargé au premier calcul du plan de quêtes. Seul le paquet de la langue du client est chargé, et on peut supprimer les dossiers des autres langues.
+- Les noms de chaque langue sont dans `EZpex/Lang/Names-<langue>.lua`. Tous les fichiers sont lus à la connexion, mais seul celui de la langue du client garde ses noms en mémoire.
 
 ## Commandes
 
@@ -68,14 +68,18 @@ Le dépôt contient le code propre à EZpex. Le terrain de navigation, la base d
 Il faut Python 3 et Lua 5.3 ou plus récent.
 
 ```sh
-# Assemble les quatre addons dans un dossier vide, hors du dossier AddOns
+# Assemble l'addon dans un dossier vide, hors du dossier AddOns
 python3 spike/nav/package.py /chemin/vers/build
 
 # Ou, si Polestar est installé ailleurs
 python3 spike/nav/package.py /chemin/vers/build --addons "/chemin/vers/AddOns"
 ```
 
-Le dossier produit contient `EZpex`, `EZpex_Nav_EK`, `EZpex_Nav_Kalimdor` et les neuf paquets `EZpex_Lang_<langue>`. Copie-les dans `/Applications/World of Warcraft/_forever_/Interface/AddOns`. Les modules EZpex sont autonomes en jeu. Les anciens dossiers `EZpex_Guides` et `EZpex_Guides_<langue>` ne servent plus depuis le retrait du mode Guide : supprime-les s'ils existent encore.
+Le dossier produit contient un seul addon, `EZpex`, avec le terrain des deux continents (`Nav/`) et les noms des 10 langues (`Lang/`). Copie-le dans `/Applications/World of Warcraft/_forever_/Interface/AddOns`. Il est autonome en jeu. Tout se charge à la connexion (environ 60 Mo de terrain), ce qui évite un petit gel au premier trajet calculé sur un continent.
+
+Les anciens dossiers ne servent plus : `EZpex_Nav_EK`, `EZpex_Nav_Kalimdor` et `EZpex_Lang_<langue>` (jusqu'à la 0.3.2), `EZpex_Guides` et `EZpex_Guides_<langue>` (jusqu'à la 0.2.0). Supprime-les s'ils existent encore.
+
+`spike/nav/merge.py <dossier AddOns>` convertit une installation à paquets séparés en un seul addon. `package.py` l'applique à la fin de l'assemblage.
 
 Après l'ajout de nouveaux fichiers, en particulier les textures de `media/`, relance complètement le jeu : `/reload` ne charge pas les nouveaux fichiers.
 
@@ -122,11 +126,12 @@ lua spike/nav/glyph_test.lua /chemin/vers/build
 | `spike/nav/locale.lua` | Textes de l'interface dans les 10 langues |
 | `spike/nav/locales.py` | Liste des langues assemblées et descriptions de l'addon par langue |
 | `spike/nav/media_data.py` | Génère les textures TGA à l'assemblage |
-| `spike/nav/package.py` | Assemble les addons depuis Polestar |
+| `spike/nav/package.py` | Assemble l'addon depuis Polestar |
+| `spike/nav/merge.py` | Regroupe le terrain et les langues dans l'addon principal |
 | `.superpowers/brainstorm/` | Maquettes : suivi et GPS, planche des styles de tracé |
 
 ## Licences
 
-Les addons assemblés incluent du code et des données de Polestar, sous GPL-3.0, avec leurs licences et crédits. `package.py` copie ces fichiers dans chaque module.
+L'addon assemblé inclut du code et des données de Polestar, sous GPL-3.0, avec leurs licences et crédits : `LICENSE` et `CREDITS.md` à la racine, `Nav/LICENSE` pour le terrain, `Lang/LICENSE-<langue>.txt` et `Lang/CREDITS-<langue>.md` pour les traductions.
 
 Le code d'EZpex est sous licence GNU GPL-3.0 (fichier `LICENSE`). Le dépôt ne contient pas les données de Polestar : l'assemblage les extrait d'une installation locale. Version publiée : [EZpex sur CurseForge](https://www.curseforge.com/wow/addons/ezpex).

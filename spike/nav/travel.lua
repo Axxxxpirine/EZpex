@@ -1,5 +1,8 @@
 -- Player state and leg progression for Polestar's private, packaged journey planner.
 local _, ns = ...
+
+local abs, floor, huge, max, min, sqrt = math.abs, math.floor, math.huge, math.max, math.min, math.sqrt
+
 local function public(value)
     if issecretvalue and issecretvalue(value) then return nil end
     return value
@@ -56,11 +59,15 @@ local function world(p)
     return { map = p.c, x = p.wx, y = p.wy, z = p.z, uiMapID = p.map }
 end
 local function distance(a, b)
-    if not a or not b or a.map ~= b.map then return math.huge end
-    return math.sqrt((a.x - b.x)^2 + (a.y - b.y)^2)
+    if not a or not b or a.map ~= b.map then return huge end
+    local dx, dy = a.x - b.x, a.y - b.y
+    return sqrt(dx * dx + dy * dy)
 end
 local function close(a, b, radius, height)
-    return distance(a, b) <= radius and (not height or not a.z or not b.z or math.abs(a.z - b.z) <= height)
+    if not a or not b or a.map ~= b.map then return false end
+    local dx, dy = a.x - b.x, a.y - b.y
+    return dx * dx + dy * dy <= radius * radius
+        and (not height or not a.z or not b.z or abs(a.z - b.z) <= height)
 end
 local function itemCount(id)
     return read((C_Item and C_Item.GetItemCount) or GetItemCount, id, false) or 0
@@ -76,8 +83,12 @@ local function hearthReady()
         local info = start
         start, duration, enabled = public(info.startTime), public(info.duration), public(info.isEnabled)
     end
-    if type(start) ~= "number" or type(duration) ~= "number" or (enabled ~= true and enabled ~= 1) then return false end
-    return (start == 0 and duration == 0) or (start > 0 and duration >= 0 and start + duration <= GetTime())
+    if type(start) ~= "number" or type(duration) ~= "number" or duration < 0 or (enabled ~= true and enabled ~= 1) then
+        return false
+    end
+    -- Ignore the 1.5s global cooldown so casting a spell does not trigger a replan.
+    return (start == 0 and duration == 0)
+        or (start > 0 and (duration <= 1.5 or start + duration <= GetTime()))
 end
 
 local lastLookup, lastOwner
@@ -92,10 +103,19 @@ local function boundInn(saved)
     if lastOwner == saved and lastLookup and lastLookup.name == name and now < lastLookup.retry then return end
     lastOwner, lastLookup = saved, { name = name, retry = now + 10 }
     local found
-    for _, candidate in ipairs(planner.Nav.GetTravelData().inns) do
+    local lowerName = name:lower()
+    local inns = planner.Nav.GetTravelData().inns
+    for i = 1, #inns do
+        local candidate = inns[i]
         local matches = areaName(candidate.area) == name
-        for _, alias in ipairs(candidate.names) do
-            if alias:lower() == name:lower() then matches = true end
+        if not matches then
+            local aliases = candidate.names
+            for j = 1, #aliases do
+                if aliases[j]:lower() == lowerName then
+                    matches = true
+                    break
+                end
+            end
         end
         if matches then
             if found then return end -- A shared city name needs an observed binding.
@@ -121,16 +141,21 @@ function ns.TravelEvent(event, player, saved)
                 z = player.z, uiMapID = player.uiMapID or read(C_Map and C_Map.GetBestMapForUnit, "player") } or nil
         end
         cached, lastLookup = nil, nil
+    elseif event == "PLAYER_BIND_CHANGED" then
+        cached, lastLookup = nil, nil
     elseif event == "TAXIMAP_OPENED" then
         local map = read(GetTaxiMapID)
         local list = map and read(C_TaxiMap and C_TaxiMap.GetAllTaxiNodes, map)
         if type(list) ~= "table" then return end
         local states = Enum and Enum.FlightPathState
         local known, names = saved.taxi or {}, saved.taxiNames or {}
-        for _, info in ipairs(list) do
+        local currentState = states and states.Current or 0
+        local reachableState = states and states.Reachable or 1
+        for i = 1, #list do
+            local info = list[i]
             local id, state = public(info.nodeID), public(info.state)
             if type(id) == "number" and planner.Nav.GetTaxiNode(id) then
-                if state == (states and states.Current or 0) or state == (states and states.Reachable or 1) then
+                if state == currentState or state == reachableState then
                     known[id] = true
                     local name = public(info.name)
                     if type(name) == "string" and name ~= "" then names[id] = name end
@@ -146,19 +171,24 @@ local function plan(player, target, saved, inn, name, dead, speed)
     local faction = read(UnitFactionGroup, "player")
     local data = planner.Nav.GetTravelData()
     local unknown = {}
-    for _, node in ipairs(data.taxi) do
-        if not (saved.taxi and saved.taxi[node.id]) then unknown[node.id] = true end
+    local knownTaxi = saved.taxi
+    local taxis = data.taxi
+    for i = 1, #taxis do
+        local id = taxis[i].id
+        if not (knownTaxi and knownTaxi[id]) then unknown[id] = true end
     end
     local items = {}
-    for _, portal in ipairs(data.portals) do
-        if portal.item and itemCount(portal.item) > 0 then items[portal.item] = true end
+    local portals = data.portals
+    for i = 1, #portals do
+        local item = portals[i].item
+        if item and itemCount(item) > 0 then items[item] = true end
     end
     return planner.Nav.PlanRoute({
         c = player.map, wx = player.x, wy = player.y, z = player.z,
         map = player.uiMapID or read(C_Map and C_Map.GetBestMapForUnit, "player"),
         target = { c = target.map, wx = target.x, wy = target.y, z = target.z, map = target.uiMapID },
         faction = faction == "Alliance" and 1 or faction == "Horde" and 2 or 0,
-        known = saved.taxi, skip = { taxi = unknown, transports = {}, spells = {} },
+        known = knownTaxi, skip = { taxi = unknown, transports = {}, spells = {} },
         speed = speed, walkOnly = dead, items = items,
         hearth = inn and { c = inn.map, wx = inn.x, wy = inn.y, z = inn.z, map = inn.uiMapID, name = name },
         hearthName = name,
@@ -170,7 +200,16 @@ local function step(player, target, journey, now, moving)
     local steps = journey.legs
     while steps and steps[journey.index] do
         local leg = steps[journey.index]
-        local from, to = world(leg.from), world(leg.to)
+        local from = leg._from
+        if not from then
+            from = world(leg.from)
+            leg._from = from
+        end
+        local to = leg._to
+        if not to then
+            to = world(leg.to)
+            leg._to = to
+        end
         if leg.kind == "walk" then
             if player.map ~= to.map then return nil, nil, "replan" end
             if journey.index == #steps then return target, nil, "walk" end
@@ -190,7 +229,7 @@ local function step(player, target, journey, now, moving)
             if not close(player, to, 35, 20) then return nil, leg.label, "hearth" end
         else
             -- A near-vertical portal or lift requires the destination floor.
-            local vertical = distance(from, to) < 30 and from.z and to.z and math.abs(from.z - to.z) > 12
+            local vertical = distance(from, to) < 30 and from.z and to.z and abs(from.z - to.z) > 12
             local arrived = close(player, to, rides[leg.kind] and 36 or 15, 12)
             if vertical and not player.z then arrived = false end
             if not arrived then
@@ -224,12 +263,13 @@ function ns.TravelLeg(player, target, allowHearth, saved)
     if not position(target) then cached = nil return nil, nil, "no-destination" end
     if read(UnitOnTaxi, "player") then cached = nil return nil, ns.L.IN_FLIGHT, "riding" end
     if not position(player) then return nil, ns.L.ERR_NO_POSITION, "no-position" end
+    saved = saved or {}
     activeSaved = saved
     if close(player, target, 6, 8) then cached = nil return target, nil, "walk" end
     local now = GetTime()
     local dead = read(UnitIsDeadOrGhost, "player")
     local moving, run = read(GetUnitSpeed, "player")
-    local speed = type(run) == "number" and math.max(4, math.min(run, 14)) or 7
+    local speed = type(run) == "number" and floor(max(4, min(run, 14)) + 0.5) or 7
     local inn, name
     if allowHearth and not dead and hearthReady() then inn, name = boundInn(saved) end
     local function renew()
@@ -239,15 +279,16 @@ function ns.TravelLeg(player, target, allowHearth, saved)
     local changed = not cached or cached.saved ~= saved or not same(cached.target, target)
     if not changed then
         local jumped = cached.last and cached.last.map == player.map
-            and distance(cached.last, player) > math.max(100, 45 * (now - cached.sample) + 20)
+            and distance(cached.last, player) > max(100, 45 * (now - cached.sample) + 20)
         changed = jumped or cached.dead ~= dead
             or (not cached.underway and (cached.inn ~= inn or cached.name ~= name or cached.speed ~= speed))
     end
     if changed or (not cached.boarded and now - cached.since >= 30 and distance(cached.origin, player) > 150) then renew() end
-    local p, label, state = step(player, target, cached, now, type(moving) == "number" and moving > 1)
+    local isMoving = type(moving) == "number" and moving > 1
+    local p, label, state = step(player, target, cached, now, isMoving)
     if state == "replan" then
         renew()
-        p, label, state = step(player, target, cached, now, type(moving) == "number" and moving > 1)
+        p, label, state = step(player, target, cached, now, isMoving)
         if state == "replan" then return nil, ns.L.CHECK_TRANSPORT, "unreachable" end
     end
     cached.last, cached.sample = player, now

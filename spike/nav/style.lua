@@ -4,9 +4,15 @@ local _, ns = ...
 
 local MEDIA = "Interface\\AddOns\\EZpex\\media\\"
 local UNDER, OVER, MARK = 1, 2, 4
+local MAX_STAMPS = 800 -- along() and tresor spread stamps/dashes out past this, at deep zoom
 local atan2 = math.atan2 or math.atan -- WoW runs Lua 5.1; tests may run 5.4
+local max, min, sqrt = math.max, math.min, math.sqrt
 
-local TURQ, DARK, GOLD = {.36, .93, 1, 1}, {.04, .19, .23, 1}, {1, .80, .30}
+local TURQ, DARK, GOLD, WHITE = {.36, .93, 1, 1}, {.04, .19, .23, 1}, {1, .80, .30}, {1, 1, 1}
+local NEON_CORE, NEON_GLOW = {.84, .99, 1}, {.16, .88, 1}
+local NEON_ECHO_QUEST, NEON_ECHO_MANUAL = {1, .93, .63}, {.84, .99, 1}
+local TRESOR_INK, TRESOR_PAPER, TRESOR_MANUAL = {.60, .11, .07}, {.96, .89, .71}, {.10, .30, .60}
+
 local THEMES = {
     {key = "lisere"},
     {key = "ariane"},
@@ -33,11 +39,12 @@ end
 local Pool = {}
 Pool.__index = Pool
 local function pool(parent, kind, sublevel, file)
-    return setmetatable({parent = parent, kind = kind, sublevel = sublevel, file = file, used = 0}, Pool)
+    return setmetatable({parent = parent, kind = kind, sublevel = sublevel, file = file, used = 0, shown = 0}, Pool)
 end
 function Pool:take()
-    self.used = self.used + 1
-    local w = self[self.used]
+    local i = self.used + 1
+    self.used = i
+    local w = self[i]
     if not w then
         if self.kind == "line" then
             w = self.parent:CreateLine(nil, "OVERLAY", nil, self.sublevel)
@@ -46,14 +53,17 @@ function Pool:take()
             w = self.parent:CreateTexture(nil, "OVERLAY", nil, self.sublevel)
             w:SetTexture(MEDIA .. self.file)
         end
-        self[self.used] = w
+        self[i] = w
     end
-    w:Show()
+    if i > self.shown then
+        w:Show()
+    end
     return w
 end
 function Pool:trim()
-    for i = self.used + 1, #self do self[i]:Hide() end
-    self.used = 0
+    local used, shown = self.used, self.shown
+    for i = used + 1, shown do self[i]:Hide() end
+    self.shown, self.used = used, 0
 end
 
 local function tint(w, c, alpha)
@@ -64,7 +74,7 @@ local Painter = {}
 Painter.__index = Painter
 
 function ns.NewRoutePainter(parent, point, size)
-    local p = setmetatable({parent = parent, point = point, size = size, xy = {}, n = 0}, Painter)
+    local p = setmetatable({parent = parent, point = point, size = size, xy = {}, lengths = {}, n = 0}, Painter)
     -- Core lines are created first so their order follows the route.
     p.pools = {
         core = pool(parent, "line", OVER), casing = pool(parent, "line", UNDER),
@@ -74,7 +84,12 @@ function ns.NewRoutePainter(parent, point, size)
     return p
 end
 
-function Painter:begin() self.n = 0 end
+-- scale is the zoom of the canvas the route is drawn on (1 on the minimap):
+-- every dimension is divided by it so the route keeps its size on screen.
+function Painter:begin(scale)
+    self.n = 0
+    self.scale = scale and scale > 0 and scale or 1
+end
 
 -- Segments are collected first and drawn in finish(), once the whole
 -- visible route is known (spacing and fading depend on its length).
@@ -101,21 +116,45 @@ function Painter:stamp(role, x, y, size, color, alpha, angle)
     if angle and t.SetRotation then t:SetRotation(angle) end
 end
 
+function Painter:measureLengths()
+    local xy, lengths, n, total = self.xy, self.lengths, self.n, 0
+    for i = 0, n - 1 do
+        local j = i * 4
+        local dx, dy = xy[j + 3] - xy[j + 1], xy[j + 4] - xy[j + 2]
+        local len = sqrt(dx * dx + dy * dy)
+        lengths[i] = len
+        total = total + len
+    end
+    return total
+end
+
 -- Calls fn(x, y, angle) every `spacing` along the route, carrying the
 -- remainder across segments so the rhythm stays regular around bends.
-function Painter:along(spacing, offset, fn)
-    local xy, need = self.xy, offset
-    for i = 0, self.n - 1 do
-        local ax, ay, bx, by = xy[i*4+1], xy[i*4+2], xy[i*4+3], xy[i*4+4]
-        if i > 0 and (ax ~= xy[i*4-1] or ay ~= xy[i*4]) then need = offset end
-        local dx, dy = bx - ax, by - ay
-        local length = math.sqrt(dx*dx + dy*dy)
-        local t = need
-        while t <= length do
-            fn(ax + dx*t/length, ay + dy*t/length, atan2(dy, dx))
-            t = t + spacing
+function Painter:along(spacing, offset, fn, needAngle)
+    local n = self.n
+    if n == 0 then return end
+    local xy, lengths = self.xy, self.lengths
+    local total = self:measureLengths()
+    spacing = max(spacing, total / (MAX_STAMPS - 1))
+    if spacing <= 0 then return end
+    local need = offset
+    for i = 0, n - 1 do
+        local j = i * 4
+        local ax, ay, bx, by = xy[j + 1], xy[j + 2], xy[j + 3], xy[j + 4]
+        if i > 0 and (ax ~= xy[j - 1] or ay ~= xy[j]) then need = offset end
+        local length = lengths[i]
+        if length > 0 then
+            local dx, dy = bx - ax, by - ay
+            local inv = 1 / length
+            local ux, uy = dx * inv, dy * inv
+            local angle = needAngle and atan2(dy, dx) or nil
+            local t = need
+            while t <= length do
+                fn(ax + ux * t, ay + uy * t, angle)
+                t = t + spacing
+            end
+            need = t - length
         end
-        need = t - length
     end
 end
 
@@ -123,93 +162,151 @@ end
 function Painter:joints(role, width, color)
     local xy, lastX, lastY = self.xy, nil, nil
     for i = 0, self.n - 1 do
-        local ax, ay = xy[i*4+1], xy[i*4+2]
+        local j = i * 4
+        local ax, ay = xy[j + 1], xy[j + 2]
         if lastX and (lastX ~= ax or lastY ~= ay) then self:stamp(role, lastX, lastY, width, color) end
         self:stamp(role, ax, ay, width, color)
-        lastX, lastY = xy[i*4+3], xy[i*4+4]
+        lastX, lastY = xy[j + 3], xy[j + 4]
     end
     if lastX then self:stamp(role, lastX, lastY, width, color) end
 end
 
 function Painter:each(fn)
     local xy = self.xy
-    for i = 0, self.n - 1 do fn(xy[i*4+1], xy[i*4+2], xy[i*4+3], xy[i*4+4], i) end
+    for i = 0, self.n - 1 do
+        local j = i * 4
+        fn(xy[j + 1], xy[j + 2], xy[j + 3], xy[j + 4], i)
+    end
 end
 
 local function cased(p, k, core, casing)
-    local cw, kw = 2.5*k, 4.5*k
-    p:each(function(ax, ay, bx, by)
+    local cw, kw = 2.5 * k, 4.5 * k
+    local xy = p.xy
+    for i = 0, p.n - 1 do
+        local j = i * 4
+        local ax, ay, bx, by = xy[j + 1], xy[j + 2], xy[j + 3], xy[j + 4]
         p:line("core", ax, ay, bx, by, cw, core)
         p:line("casing", ax, ay, bx, by, kw, casing)
-    end)
+    end
     p:joints("dot", cw, core)
     p:joints("back", kw, casing)
 end
 
-local WHITE = {1, 1, 1}
+local function stampAlong(p, spacing, offset, role, size, color, alpha, needAngle, role2, size2, color2)
+    local n = p.n
+    if n == 0 then return end
+    local xy, lengths = p.xy, p.lengths
+    local total = p:measureLengths()
+    spacing = max(spacing, total / (MAX_STAMPS - 1))
+    if spacing <= 0 then return end
+    local need = offset
+    for i = 0, n - 1 do
+        local j = i * 4
+        local ax, ay, bx, by = xy[j + 1], xy[j + 2], xy[j + 3], xy[j + 4]
+        if i > 0 and (ax ~= xy[j - 1] or ay ~= xy[j]) then need = offset end
+        local length = lengths[i]
+        if length > 0 then
+            local dx, dy = bx - ax, by - ay
+            local inv = 1 / length
+            local ux, uy = dx * inv, dy * inv
+            local angle = needAngle and atan2(dy, dx) or nil
+            local t = need
+            while t <= length do
+                local x, y = ax + ux * t, ay + uy * t
+                p:stamp(role, x, y, size, color, alpha, angle)
+                if role2 then p:stamp(role2, x, y, size2, color2) end
+                t = t + spacing
+            end
+            need = t - length
+        end
+    end
+end
+
 local DRAW = {}
 -- Thin turquoise core with an opaque dark casing: readable on parchment,
 -- forests and the dark minimap of caves.
 function DRAW.lisere(p, k) cased(p, k, TURQ, DARK) end
 function DRAW.fleches(p, k)
     cased(p, k, TURQ, DARK)
-    p:along(34*k, 17*k, function(x, y, angle) p:stamp("arrow", x, y, 11*k, WHITE, 1, angle) end)
+    stampAlong(p, 34 * k, 17 * k, "arrow", 11 * k, WHITE, 1, true)
 end
 function DRAW.ariane(p, k)
-    p:along(9*k, 4*k, function(x, y)
-        p:stamp("back", x, y, 5.5*k, DARK)
-        p:stamp("dot", x, y, 3.6*k, WHITE)
-    end)
+    stampAlong(p, 9 * k, 4 * k, "back", 5.5 * k, DARK, nil, false, "dot", 3.6 * k, WHITE)
 end
 -- Soft discs packed along the route form an even glow under a pale core.
 function DRAW.neon(p, k)
-    local core = {.84, .99, 1}
-    p:along(4*k, 0, function(x, y) p:stamp("glow", x, y, 20*k, {.16, .88, 1}, .30) end)
-    p:each(function(ax, ay, bx, by) p:line("core", ax, ay, bx, by, 2.4*k, core) end)
-    p:joints("dot", 2.4*k, core)
+    stampAlong(p, 4 * k, 0, "glow", 20 * k, NEON_GLOW, .30, false)
+    local xy, cw = p.xy, 2.4 * k
+    for i = 0, p.n - 1 do
+        local j = i * 4
+        p:line("core", xy[j + 1], xy[j + 2], xy[j + 3], xy[j + 4], cw, NEON_CORE)
+    end
+    p:joints("dot", cw, NEON_CORE)
 end
 function DRAW.tresor(p, k)
-    local ink, paper = {.60, .11, .07}, {.96, .89, .71}
-    local on, left, dash, gap = true, 7*k, 7*k, 5*k
-    p:each(function(ax, ay, bx, by)
-        p:line("casing", ax, ay, bx, by, 4*k, paper, .55)
-        local dx, dy = bx - ax, by - ay
-        local length, s = math.sqrt(dx*dx + dy*dy), 0
-        while s < length do
-            local step = math.min(left, length - s)
-            if on then
-                p:line("core", ax + dx*s/length, ay + dy*s/length,
-                    ax + dx*(s+step)/length, ay + dy*(s+step)/length, 2.6*k, ink)
+    local n = p.n
+    if n == 0 then return end
+    local xy, lengths = p.xy, p.lengths
+    local total = p:measureLengths()
+    local dash, gap = 7 * k, 5 * k
+    local period = dash + gap
+    local minPeriod = total / (MAX_STAMPS - 1)
+    if minPeriod > period and period > 0 then
+        local factor = minPeriod / period
+        dash, gap = dash * factor, gap * factor
+    end
+    local on, left = true, dash
+    local casingW, coreW = 4 * k, 2.6 * k
+    for i = 0, n - 1 do
+        local j = i * 4
+        local ax, ay, bx, by = xy[j + 1], xy[j + 2], xy[j + 3], xy[j + 4]
+        if i > 0 and (ax ~= xy[j - 1] or ay ~= xy[j]) then on, left = true, dash end
+        p:line("casing", ax, ay, bx, by, casingW, TRESOR_PAPER, .55)
+        local length = lengths[i]
+        if length > 0 then
+            local inv = 1 / length
+            local ux, uy = (bx - ax) * inv, (by - ay) * inv
+            local s = 0
+            while s < length do
+                local step = min(left, length - s)
+                if on then
+                    local s2 = s + step
+                    p:line("core", ax + ux * s, ay + uy * s, ax + ux * s2, ay + uy * s2, coreW, TRESOR_INK)
+                end
+                s, left = s + step, left - step
+                if left <= 0 then on = not on; left = on and dash or gap end
             end
-            s, left = s + step, left - step
-            if left <= 0 then on = not on; left = on and dash or gap end
         end
-    end)
+    end
 end
 -- Bright near the character, fading towards the destination.
 function DRAW.fondu(p, k)
-    local total, lengths = 0, {}
-    p:each(function(ax, ay, bx, by, i)
-        lengths[i] = math.sqrt((bx-ax)^2 + (by-ay)^2)
-        total = total + lengths[i]
-    end)
-    local walked = 0
-    p:each(function(ax, ay, bx, by, i)
-        local t = total > 0 and (walked + lengths[i]/2)/total or 0
-        walked = walked + lengths[i]
-        p:line("core", ax, ay, bx, by, 2.5*k, TURQ, 1 - .65*t)
-    end)
+    local n = p.n
+    if n == 0 then return end
+    local xy, lengths = p.xy, p.lengths
+    local total = p:measureLengths()
+    local invTotal = total > 0 and 1 / total or 0
+    local walked, w = 0, 2.5 * k
+    for i = 0, n - 1 do
+        local j = i * 4
+        local len = lengths[i]
+        local t = (walked + len * 0.5) * invTotal
+        walked = walked + len
+        p:line("core", xy[j + 1], xy[j + 2], xy[j + 3], xy[j + 4], w, TURQ, 1 - .65 * t)
+    end
 end
 
 function Painter:finish()
-    local draw = DRAW[style.current.key] or DRAW.lisere
-    draw(self, self.size.k)
-    for _, pool in pairs(self.pools) do pool:trim() end
+    if self.n > 0 then
+        local draw = DRAW[style.current.key] or DRAW.lisere
+        draw(self, self.size.k / (self.scale or 1))
+    end
+    for _, p in pairs(self.pools) do p:trim() end
 end
 
 function Painter:clear()
-    self:begin()
-    self:finish()
+    self.n = 0
+    for _, p in pairs(self.pools) do p:trim() end
 end
 
 -- Destination mark, as {texture = scale}. Rings keep an open centre so the
@@ -225,9 +322,9 @@ local MARKS = {
 local PULSE = {lisere = true, ariane = true, neon = true}
 
 local function markColour(key, file, manual)
-    if key == "tresor" then return manual and {.10, .30, .60} or {.60, .11, .07} end
+    if key == "tresor" then return manual and TRESOR_MANUAL or TRESOR_INK end
     if key == "fondu" and file == "ring" then return WHITE end
-    if key == "neon" and file == "echo" then return manual and {.84, .99, 1} or {1, .93, .63} end
+    if key == "neon" and file == "echo" then return manual and NEON_ECHO_MANUAL or NEON_ECHO_QUEST end
     return manual and TURQ or GOLD
 end
 
@@ -254,15 +351,17 @@ function ns.NewRouteMarker(parent, size)
         end
         return t
     end
-    function marker:place(relative, point, x, y, manual)
+    -- scale: the zoom of the canvas, countered like the painter's.
+    function marker:place(relative, point, x, y, manual, scale)
         local key = style.current.key
+        local s = size / (scale and scale > 0 and scale or 1)
         local wanted = MARKS[key] or MARKS.lisere
         for file, t in pairs(parts) do if not wanted[file] then t:Hide() end end
-        for file, scale in pairs(wanted) do
+        for file, ratio in pairs(wanted) do
             local t = part(file)
             local c = markColour(key, file, manual)
             t:SetVertexColor(c[1], c[2], c[3], file == "glow" and .8 or 1)
-            t:SetSize(size*scale, size*scale)
+            t:SetSize(s * ratio, s * ratio)
             t:ClearAllPoints()
             -- The pin's tip, at the bottom of its texture, marks the spot.
             if file == "pin" then t:SetPoint("BOTTOM", relative, point, x, y)

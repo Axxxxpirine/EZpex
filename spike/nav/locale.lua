@@ -1,6 +1,6 @@
 -- EZpex interface texts. The game client's language picks the table; any
 -- missing entry falls back to English. Game data (quests, NPCs) comes
--- translated from the EZpex_Lang_* packs instead.
+-- translated from the Lang/Names-<locale>.lua files instead.
 local _, ns = ...
 local T = {}
 
@@ -335,7 +335,9 @@ if locale == "enGB" then locale = "enUS" end
 if not T[locale] then locale = "enUS" end
 ns.Locale = locale
 ns.LocaleTables = T
-ns.L = setmetatable({}, {__index = function(_, key) return T[locale][key] or T.enUS[key] or key end})
+local active = {}
+for k, v in pairs(T.enUS) do active[k] = T[locale][k] or v end
+ns.L = setmetatable(active, {__index = function(_, key) return key end})
 
 -- A template without its subject: drop "%s" and the separator around it.
 function ns.Fill(template, subject)
@@ -345,9 +347,12 @@ function ns.Fill(template, subject)
 end
 
 -- Whole yards with the language's thousands separator and unit.
+local floor = math.floor
 function ns.FormatDistance(yards)
-    local n = math.floor(yards + .5)
-    local text = tostring(n % 1000)
-    if n >= 1000 then text = ("%d%s%03d"):format(math.floor(n / 1000), ns.L.THOUSANDS, n % 1000) end
-    return ns.L.DISTANCE:format(text)
+    local n = floor(yards + .5)
+    if n < 0 then n = 0 end
+    if n >= 1000 then
+        return active.DISTANCE:format(("%d%s%03d"):format(floor(n / 1000), active.THOUSANDS, n % 1000))
+    end
+    return active.DISTANCE:format(tostring(n))
 end

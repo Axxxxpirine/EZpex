@@ -3,16 +3,20 @@ local _, ns = ...
 
 local MEDIA = "Interface\\AddOns\\EZpex\\media\\"
 local atan2 = math.atan2 or math.atan -- WoW runs Lua 5.1; tests may run 5.4
+local abs, exp, floor, max, min, pi, sqrt = math.abs, math.exp, math.floor, math.max, math.min, math.pi, math.sqrt
+local TWO_PI = 2 * pi
 local LOOKAHEAD, ARRIVED = 10, 4      -- yards
 local AHEAD, BEHIND = {.36, .93, 1}, {1, .62, .25}
 
 local frame, arrow, distance, caption
 local aimX, aimY, remaining, scanned, age = nil, nil, 0, nil, 0
+local scannedX, scannedY, scannedIndex, scannedJoin, scannedGoal
+local frameShown, arrowShown, lastCaption, lastMeters, lastArrived = false, false, nil, nil, nil
 -- The aim point jumps a little at each rescan, especially in bends. The
 -- route's bearing eases towards it (time constant in seconds); turning the
 -- camera stays immediate since the facing is applied afterwards.
 local SMOOTHING, bearing = .15, nil
-local function wrap(a) return (a + math.pi) % (2 * math.pi) - math.pi end
+local function wrap(a) return (a + pi) % TWO_PI - pi end
 
 local function public(value)
     if issecretvalue and issecretvalue(value) then return nil end
@@ -25,19 +29,36 @@ local function scan(walk)
     local head, points = walk.head, walk.points
     local px, py, map = head.x, head.y, head.map
     local total, ax, ay = 0, nil, nil
-    local function visit(p)
-        if p.map ~= map then return false end
-        local d = math.sqrt((p.x - px)^2 + (p.y - py)^2)
-        if not ax and total + d >= LOOKAHEAD then
-            local f = (LOOKAHEAD - total) / d
-            ax, ay = px + (p.x - px) * f, py + (p.y - py) * f
+    local join = walk.join
+    if join and join.map == map then
+        local dx, dy = join.x - px, join.y - py
+        local d = sqrt(dx * dx + dy * dy)
+        if d > 0 then
+            if total + d >= LOOKAHEAD then
+                local f = (LOOKAHEAD - total) / d
+                ax, ay = px + dx * f, py + dy * f
+            end
+            total, px, py = total + d, join.x, join.y
         end
-        total, px, py = total + d, p.x, p.y
-        return true
     end
-    if walk.join then visit(walk.join) end
-    for i = walk.nextIndex, #walk.points do
-        if not visit(points[i]) then break end
+    local suffix = walk.suffix
+    local nPoints = #points
+    for i = walk.nextIndex, nPoints do
+        local p = points[i]
+        if p.map ~= map then break end
+        local dx, dy = p.x - px, p.y - py
+        local d = sqrt(dx * dx + dy * dy)
+        if d > 0 then
+            if not ax and total + d >= LOOKAHEAD then
+                local f = (LOOKAHEAD - total) / d
+                ax, ay = px + dx * f, py + dy * f
+            end
+            total, px, py = total + d, p.x, p.y
+        end
+        if ax and suffix then
+            total = total + suffix[i]
+            break
+        end
     end
     return ax or px, ay or py, total
 end
@@ -74,7 +95,7 @@ local function build()
         local x, y = frame:GetCenter()
         local width, height = UIParent:GetWidth(), UIParent:GetHeight()
         if x and y and width > 0 and height > 0 then
-            local position = {x = math.max(0, math.min(1, x / width)), y = math.max(0, math.min(1, y / height))}
+            local position = {x = max(0, min(1, x / width)), y = max(0, min(1, y / height))}
             ns.Options().arrowPosition = position
             place(position)
         end
@@ -103,46 +124,79 @@ local function build()
     caption:SetWidth(180)
     caption:SetWordWrap(false)
     caption:SetTextColor(.95, .89, .74)
+    frameShown, arrowShown = true, true
+    lastCaption, lastMeters, lastArrived = nil, nil, nil
 end
 
 -- Called on every frame; walk is nil while the arrow is switched off.
 function ns.UpdateArrow(walk, label, dt)
     if not walk or not walk.visible or not walk.head.x then
-        if frame then frame:Hide() end
+        if frame and frameShown then
+            frame:Hide()
+            frameShown = false
+        end
         scanned, bearing = nil, nil
         return
     end
     if not frame then build() end
+    local head, points = walk.head, walk.points
+    local hx, hy, idx, join, goal = head.x, head.y, walk.nextIndex, walk.join, points[#points]
     age = age + (dt or 0)
-    if walk ~= scanned or age >= .1 then
+    if walk ~= scanned or (age >= .1 and (hx ~= scannedX or hy ~= scannedY
+        or idx ~= scannedIndex or join ~= scannedJoin or goal ~= scannedGoal)) then
         age, scanned = 0, walk
+        scannedX, scannedY, scannedIndex, scannedJoin, scannedGoal = hx, hy, idx, join, goal
         aimX, aimY, remaining = scan(walk)
     end
-    frame:Show()
-    caption:SetText(label or "")
+    if not frameShown then
+        frame:Show()
+        frameShown = true
+    end
+    local text = label or ""
+    if text ~= lastCaption then
+        caption:SetText(text)
+        lastCaption = text
+    end
     if remaining < ARRIVED then
-        arrow:Hide()
-        distance:SetText(ns.L.ARRIVED)
+        if arrowShown then
+            arrow:Hide()
+            arrowShown = false
+        end
+        bearing = nil
+        if not lastArrived then
+            distance:SetText(ns.L.ARRIVED)
+            lastArrived, lastMeters = true, nil
+        end
         return
     end
-    distance:SetText(ns.FormatDistance(remaining))
+    local meters = floor(remaining + .5)
+    if lastArrived or meters ~= lastMeters then
+        distance:SetText(ns.FormatDistance(remaining))
+        lastArrived, lastMeters = false, meters
+    end
     local facing = GetPlayerFacing and public(GetPlayerFacing())
-    local head = walk.head
-    if not facing or (aimX == head.x and aimY == head.y) then
-        arrow:Hide()
+    if not facing or (aimX == hx and aimY == hy) then
+        if arrowShown then
+            arrow:Hide()
+            arrowShown = false
+        end
         bearing = nil
         return
     end
     -- World x grows northward and y westward; facing turns counterclockwise from north.
-    local target = atan2(aimY - head.y, aimX - head.x)
+    local target = atan2(aimY - hy, aimX - hx)
     if not bearing then bearing = target
-    else bearing = wrap(bearing + wrap(target - bearing) * (1 - math.exp(-(dt or 0) / SMOOTHING))) end
+    else bearing = wrap(bearing + wrap(target - bearing) * (1 - exp(-(dt or 0) / SMOOTHING))) end
     local turn = bearing - facing
     arrow:SetRotation(turn)
     -- Turquoise when heading the right way, warming to orange when facing away.
-    local off = math.abs((turn + math.pi) % (2 * math.pi) - math.pi) / math.pi
-    local t = math.max(0, math.min(1, (off - .1) / .6))
+    local off = abs((turn + pi) % TWO_PI - pi) / pi
+    local t = (off - .1) / .6
+    if t < 0 then t = 0 elseif t > 1 then t = 1 end
     arrow:SetVertexColor(AHEAD[1] + (BEHIND[1] - AHEAD[1]) * t, AHEAD[2] + (BEHIND[2] - AHEAD[2]) * t,
         AHEAD[3] + (BEHIND[3] - AHEAD[3]) * t)
-    arrow:Show()
+    if not arrowShown then
+        arrow:Show()
+        arrowShown = true
+    end
 end

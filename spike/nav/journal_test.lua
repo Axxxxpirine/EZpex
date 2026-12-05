@@ -1,12 +1,11 @@
 -- lua spike/nav/journal_test.lua <built EZpex directory> [journal.lua to test]
 local ns, pack = {}, assert(arg[1], "built EZpex folder required")
 GetLocale = function() return "frFR" end
-C_AddOns = {LoadAddOn = function(name)
-    assert(name == "EZpex_Lang_frFR", name)
-    assert(loadfile(pack .. "/../EZpex_Lang_frFR/Names.lua"))()
-    return true
-end}
 assert(loadfile("spike/nav/locale.lua"))("EZpex", ns)
+-- Every language file loads; only the client's keeps its names.
+assert(loadfile(pack .. "/Lang/Names-deDE.lua"))("EZpex", ns)
+assert(EZpexLangNames == nil, "another language's names must not stay")
+assert(loadfile(pack .. "/Lang/Names-frFR.lua"))("EZpex", ns)
 assert(loadfile(pack .. "/journal-data.lua"))("EZpex", ns)
 assert(loadfile(arg[2] or "spike/nav/journal.lua"))("EZpex", ns)
 
@@ -222,5 +221,26 @@ route = ns.JournalPlan({map=0,x=0,y=0},2)
 assert(#route == 2 and route[1].questID == tube and route[2].questID == tube, "only the tracked tube")
 watched = {}
 assert(#ns.JournalPlan({map=0,x=0,y=0},2) == 6, "no tracked quest: every held quest counts")
+-- Prefix name collision: "Loup" must not steal "Loup gris" (by ID or by name).
+local wolfQ = 700020
+npc(800020, 100, 0); npc(800021, 500, 0); npc(800022, 0, 0)
+db.entities[800020][1] = "Loup"
+db.entities[800021][1] = "Loup gris"
+db.quests[wolfQ] = {"Loups", 10, {800022}, {{1, 800020, 5}, {1, 800021, 5}}}
+objects[wolfQ] = {
+    {type = "monster", objectID = 800021, text = "Loup gris tués : 0/5", numFulfilled = 0, numRequired = 5},
+    {type = "monster", objectID = 800020, text = "Loup tués : 5/5", numFulfilled = 5, numRequired = 5, finished = true},
+}
+rows = {quest(wolfQ)}
+route = ns.JournalPlan({map = 0, x = 0, y = 0}, 2)
+assert(route[1].point and route[1].point.name == "Loup gris", "exact objectID must beat prefix substring")
+objects[wolfQ][1].objectID, objects[wolfQ][2].objectID = nil, nil
+route = ns.JournalPlan({map = 0, x = 0, y = 0}, 2)
+assert(route[1].point and route[1].point.name == "Loup gris", "longest localized name must beat shorter prefix")
+-- A hidden watched quest must not filter out active untracked quests.
+watched = {[700099] = true}
+rows = {{questID = 700099, isHidden = true}, quest(wolfQ)}
+route = ns.JournalPlan({map = 0, x = 0, y = 0}, 2)
+assert(#route > 0 and route[1].questID == wolfQ, "hidden watched quest hid active quests")
 C_QuestLog.GetQuestWatchType = nil
 print("Journal vérifié : seuil, livraisons, progression, cibles, coordonnées, précédences et ordre de la tournée.")

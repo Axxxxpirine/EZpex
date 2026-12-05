@@ -192,4 +192,9 @@ tick(1/60)
 checkStart("fresh route after leaving the road")
 assert(near(lines[1].x2,0) and near(lines[1].y2,14),"show the first leg of the new walkable route")
 assert(searches==2,"one sustained deviation must trigger exactly one extra search")
+
+-- Resetting the minimap route theme before hiding must still hide the overlay.
+ns.ResetMinimapRoute()
+ns.UpdateMinimap(nil, false)
+assert(not lines[1].owner.shown, "minimap layer stayed visible after ResetMinimapRoute + hide")
 print("Live route on both maps, upcoming corners, zoom, rotation, transient deviation and seamless async reroute")

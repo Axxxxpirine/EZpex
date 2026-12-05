@@ -4,23 +4,33 @@ local _, ns = ...
 local db = ns.JournalDB
 local L = ns.L
 
--- Names in the client's language come from EZpex_Lang_<locale>, loaded once:
--- the client's objective lines are matched against them. Without that pack
--- (English client, or a deleted folder) the English names stay.
+local floor, huge, max, min, sqrt = math.floor, math.huge, math.max, math.min, math.sqrt
+local ipairs, pairs, tonumber, type = ipairs, pairs, tonumber, type
+
+-- Names in the client's language come from Lang/Names-<locale>.lua, the only
+-- language file that keeps its table: the client's objective lines are matched
+-- against them. Without it (English client) the English names stay.
 local namesLoaded
 local function loadNames()
     if namesLoaded then return end
     namesLoaded = true
-    local load = C_AddOns and C_AddOns.LoadAddOn or LoadAddOn
-    if ns.Locale ~= "enUS" and load and not EZpexLangNames then pcall(load, "EZpex_Lang_" .. ns.Locale) end
     local names = EZpexLangNames
     EZpexLangNames = nil
     if type(names) ~= "table" then return end
-    for id, name in pairs(names.quest or {}) do local r = db.quests[id]; if r then r[1] = name end end
-    for id, name in pairs(names.npc or {}) do local r = db.entities[id]; if r then r[1] = name end end
-    for id, name in pairs(names.object or {}) do local r = db.entities[-id]; if r then r[1] = name end end
-    for id, name in pairs(names.item or {}) do local r = db.items[id]; if r then r[1] = name end end
+    if names.quest then
+        for id, name in pairs(names.quest) do local r = db.quests[id]; if r then r[1] = name end end
+    end
+    if names.npc then
+        for id, name in pairs(names.npc) do local r = db.entities[id]; if r then r[1] = name end end
+    end
+    if names.object then
+        for id, name in pairs(names.object) do local r = db.entities[-id]; if r then r[1] = name end end
+    end
+    if names.item then
+        for id, name in pairs(names.item) do local r = db.items[id]; if r then r[1] = name end end
+    end
 end
+
 local function public(value)
     if issecretvalue and issecretvalue(value) then return nil end
     return value
@@ -36,13 +46,44 @@ local function isSet(v)
     return v == true or v == 1
 end
 
+local probeVec
 local function livePoint(zone, u, v)
     if type(zone) ~= "number" or zone <= 0 or type(u) ~= "number" or type(v) ~= "number"
         or u < 0 or u > 1 or v < 0 or v > 1 or not (C_Map and CreateVector2D) then return end
-    local map, pos = read(C_Map.GetWorldPosFromMapPos, zone, CreateVector2D(u, v))
+    local vec
+    if probeVec and probeVec.SetXY then
+        probeVec:SetXY(u, v)
+        vec = probeVec
+    else
+        vec = CreateVector2D(u, v)
+        if vec and vec.SetXY then probeVec = vec end
+    end
+    local map, pos = read(C_Map.GetWorldPosFromMapPos, zone, vec)
     if type(map) ~= "number" or not pos then return end
     local x, y = read(pos.GetXY, pos)
     if type(x) == "number" and type(y) == "number" then return {uiMapID = zone, map = map, x = x, y = y} end
+end
+
+-- Cache live map bounds across plans while C_Map stays the same table.
+local cachedCMap, cachedLiveBounds = nil, {}
+local function resolveLiveBounds(zone, ctx)
+    if C_Map ~= cachedCMap then
+        cachedCMap, cachedLiveBounds = C_Map, {}
+    end
+    local bounds = cachedLiveBounds[zone]
+    if bounds then return bounds end
+    bounds = ctx.liveBounds[zone]
+    if bounds == nil then
+        local nw, se = livePoint(zone, 0, 0), livePoint(zone, 1, 1)
+        if nw and se and nw.map == se.map then
+            bounds = {nw.map, nw.x, se.x, nw.y, se.y}
+            cachedLiveBounds[zone] = bounds
+        else
+            bounds = db.liveFrames[zone] or false
+        end
+        ctx.liveBounds[zone] = bounds
+    end
+    return bounds
 end
 
 local function position(zone, frame, x, y, ctx)
@@ -50,39 +91,99 @@ local function position(zone, frame, x, y, ctx)
     if frame == 0 then
         bounds = db.frames[zone]
     else
-        bounds = ctx.liveBounds[zone]
-        if bounds == nil then
-            local nw, se = livePoint(zone, 0, 0), livePoint(zone, 1, 1)
-            bounds = nw and se and nw.map == se.map and {nw.map, nw.x, se.x, nw.y, se.y} or db.liveFrames[zone] or false
-            ctx.liveBounds[zone] = bounds
-        end
+        bounds = resolveLiveBounds(zone, ctx)
     end
     if bounds then
-        return {uiMapID = zone, map = bounds[1], x = bounds[2] + (bounds[3] - bounds[2]) * y / 100,
-            y = bounds[4] + (bounds[5] - bounds[4]) * x / 100}
+        return {uiMapID = zone, map = bounds[1], x = bounds[2] + (bounds[3] - bounds[2]) * y * 0.01,
+            y = bounds[4] + (bounds[5] - bounds[4]) * x * 0.01}, bounds
     end
-    if frame == 1 then return livePoint(zone, x / 100, y / 100) end
+    if frame == 1 then return livePoint(zone, x * 0.01, y * 0.01), nil end
+end
+
+-- Parse each packed coordinate string once into a flat numeric tuple list,
+-- and cache resolved points as long as the referenced map bounds stay identical.
+local parsedSpots, resolvedSpots = {}, {}
+local function parsePacked(packed)
+    local raw = parsedSpots[packed]
+    if raw then return raw end
+    raw = {}
+    local n = 0
+    for zone, frame, x, y in packed:gmatch("(%d+),(%d+),([%-%.%d]+),([%-%.%d]+)") do
+        raw[n + 1] = tonumber(zone)
+        raw[n + 2] = tonumber(frame)
+        raw[n + 3] = tonumber(x)
+        raw[n + 4] = tonumber(y)
+        n = n + 4
+    end
+    parsedSpots[packed] = raw
+    return raw
+end
+
+local function boundsValid(entry, ctx)
+    local zones, frames, refs = entry.zones, entry.frames, entry.refs
+    for i = 1, #zones do
+        local current = frames[i] == 0 and db.frames[zones[i]] or resolveLiveBounds(zones[i], ctx)
+        if current ~= refs[i] then return false end
+    end
+    return true
 end
 
 local function spots(packed, ctx, name)
-    local out = {}
-    for zone, frame, x, y in packed:gmatch("(%d+),(%d+),([%-%.%d]+),([%-%.%d]+)") do
-        local p = position(tonumber(zone), tonumber(frame), tonumber(x), tonumber(y), ctx)
+    if not packed or packed == "" then return {} end
+    local cached = resolvedSpots[packed]
+    if cached and cached.name == name and cached.cmap == C_Map and boundsValid(cached, ctx) then
+        return cached.points
+    end
+    local raw = parsePacked(packed)
+    local out, count = {}, 0
+    local zones, frames, refs, seenZone, cacheable = {}, {}, {}, {}, true
+    for i = 1, #raw, 4 do
+        local zone, frame = raw[i], raw[i + 1]
+        local p, bounds = position(zone, frame, raw[i + 2], raw[i + 3], ctx)
         if p then
             p.name = name
-            out[#out + 1] = p
+            count = count + 1
+            out[count] = p
         end
+        if not bounds then
+            cacheable = false
+        elseif not seenZone[zone * 2 + frame] then
+            seenZone[zone * 2 + frame] = true
+            local k = #zones + 1
+            zones[k], frames[k], refs[k] = zone, frame, bounds
+        end
+    end
+    if cacheable and count > 0 then
+        resolvedSpots[packed] = {name = name, cmap = C_Map, zones = zones, frames = frames, refs = refs, points = out}
     end
     return out
 end
 
+local function entitySpots(ref, ctx)
+    local cached = ctx.entities[ref]
+    if cached then return cached end
+    local entity = db.entities[ref]
+    if not entity then return end
+    cached = spots(entity[2], ctx, entity[1])
+    ctx.entities[ref] = cached
+    return cached
+end
+
 local function entityPoints(refs, ctx)
-    local result = {}
-    for _, ref in ipairs(refs) do
-        local entity = db.entities[ref]
-        if entity then
-            if not ctx.entities[ref] then ctx.entities[ref] = spots(entity[2], ctx, entity[1]) end
-            for _, p in ipairs(ctx.entities[ref]) do result[#result + 1] = p end
+    local nRefs = #refs
+    if nRefs == 0 then return {} end
+    if nRefs == 1 then
+        local list = entitySpots(refs[1], ctx)
+        return (list and #list > 0) and list or {}
+    end
+    local result, n = {}, 0
+    for i = 1, nRefs do
+        local list = entitySpots(refs[i], ctx)
+        if list then
+            for j = 1, #list do
+                n = n + 1
+                result[n] = list[j]
+            end
         end
     end
     return result
@@ -104,7 +205,8 @@ local function goalPoints(goal, ctx)
         local item = db.items[id]
         return item and entityPoints(item[2], ctx) or {}
     end
-    return entityPoints({kind == 3 and -id or id}, ctx)
+    local list = entitySpots(kind == 3 and -id or id, ctx)
+    return (list and #list > 0) and list or {}
 end
 
 local liveKinds = {monster = 1, item = 2, object = 3, event = 4, log = 4, talkto = 5}
@@ -112,34 +214,77 @@ local liveKinds = {monster = 1, item = 2, object = 3, event = 4, log = 4, talkto
 local actions = {"KILL", "OBTAIN", "FIND", "OBJECTIVE", "TALK_TO"}
 
 -- The client and the data usually enumerate the lines in the same order.
--- Match on the entity or localized name first, so completed lines stay
--- attached to their own spawn when the two lists disagree.
+-- Match exact entity/item IDs first, then longest localized name match so a
+-- shorter prefix (e.g. "Wolf") never steals a longer target ("Grey Wolf"),
+-- and finally fall back to order and objective kind.
 local function matchGoals(lines, goals)
     local matches, used = {}, {}
-    for i, line in ipairs(lines) do
-        local label = (public(line.text) or ""):lower()
-        local id, kind = public(line.objectID), liveKinds[public(line.type)]
-        for j, g in ipairs(goals) do
-            local record = target(g)
-            if not used[j] and ((id and id > 0 and g[2] == id and (not kind or kind == g[1]))
-                or (record and label:find(record[1]:lower(), 1, true))) then
-                matches[i], used[j] = g, true
-                break
+    local nLines, nGoals = #lines, #goals
+    -- Pass 1a: exact objectID match.
+    for i = 1, nLines do
+        local line = lines[i]
+        local id = public(line.objectID)
+        if id and id > 0 then
+            local kind = liveKinds[public(line.type)]
+            for j = 1, nGoals do
+                local g = goals[j]
+                if not used[j] and g[2] == id and (not kind or kind == g[1]) then
+                    matches[i], used[j] = g, true
+                    break
+                end
             end
         end
     end
-    for i, line in ipairs(lines) do
+    -- Pass 1b: localized name substring match, preferring matching kind and longest name.
+    for i = 1, nLines do
         if not matches[i] then
-            local kind = liveKinds[public(line.type)]
-            local function fits(j)
-                local g = goals[j]
-                return g and not used[j] and (not kind or kind == g[1] or (kind == 4 and g[1] == 5))
+            local line = lines[i]
+            local label = (public(line.text) or ""):lower()
+            if label ~= "" then
+                local kind = liveKinds[public(line.type)]
+                local bestJ, bestSameKind, bestLen = nil, false, 0
+                for j = 1, nGoals do
+                    if not used[j] then
+                        local g = goals[j]
+                        local record = target(g)
+                        local name = record and record[1]
+                        if name and name ~= "" then
+                            local lowerName = name:lower()
+                            if label:find(lowerName, 1, true) then
+                                local sameKind = not kind or kind == g[1]
+                                local nameLen = #lowerName
+                                if (sameKind and not bestSameKind)
+                                    or (sameKind == bestSameKind and nameLen > bestLen) then
+                                    bestJ, bestSameKind, bestLen = j, sameKind, nameLen
+                                end
+                            end
+                        end
+                    end
+                end
+                if bestJ then
+                    matches[i], used[bestJ] = goals[bestJ], true
+                end
             end
-            local j = i
-            if not fits(j) then
-                for k = 1, #goals do if fits(k) then j = k break end end
+        end
+    end
+    -- Pass 2: positional / kind fallback.
+    for i = 1, nLines do
+        if not matches[i] then
+            local kind = liveKinds[public(lines[i].type)]
+            local g = goals[i]
+            local j
+            if g and not used[i] and (not kind or kind == g[1] or (kind == 4 and g[1] == 5)) then
+                j = i
+            else
+                for k = 1, nGoals do
+                    local gk = goals[k]
+                    if gk and not used[k] and (not kind or kind == gk[1] or (kind == 4 and gk[1] == 5)) then
+                        j = k
+                        break
+                    end
+                end
             end
-            if fits(j) then matches[i], used[j] = goals[j], true end
+            if j then matches[i], used[j] = goals[j], true end
         end
     end
     return matches
@@ -149,7 +294,8 @@ local function lineTitle(line, goal)
     local title = line and public(line.text)
     if not title or title == "" then
         local record = goal and target(goal)
-        title = record and ns.Fill(L[actions[goal[1]]], record[1]) or L.OBJECTIVE
+        local key = goal and actions[goal[1]]
+        title = record and key and ns.Fill(L[key], record[1]) or L.OBJECTIVE
     end
     local have, need
     if line then
@@ -181,10 +327,14 @@ local function questWaypoint(id, ctx, record)
     if ctx.mapQuests[zone] == nil then
         ctx.mapQuests[zone] = read(api.GetQuestsOnMap, zone) or false
     end
-    for _, poi in ipairs(ctx.mapQuests[zone] or {}) do
-        if public(poi.questID) == id then
-            point = waypoint(zone, public(poi.x), public(poi.y))
-            if point then return point end
+    local pois = ctx.mapQuests[zone]
+    if pois then
+        for i = 1, #pois do
+            local poi = pois[i]
+            if public(poi.questID) == id then
+                point = waypoint(zone, public(poi.x), public(poi.y))
+                if point then return point end
+            end
         end
     end
 end
@@ -193,21 +343,25 @@ local function readyToHandIn(id, info, lines, record)
     local api = C_QuestLog
     local flagged = isSet(read(api.ReadyForTurnIn, id)) or isSet(read(api.IsComplete, id))
         or isSet(public(info.isComplete))
-    for _, line in ipairs(lines or {}) do
-        local kind = public(line.type)
-        local need, have = public(line.numRequired), public(line.numFulfilled)
-        if (kind == "item" or kind == "monster") and not isSet(public(line.finished))
-            and type(need) == "number" and type(have) == "number" and have < need then return false end
+    if lines then
+        for i = 1, #lines do
+            local line = lines[i]
+            local kind = public(line.type)
+            local need, have = public(line.numRequired), public(line.numFulfilled)
+            if (kind == "item" or kind == "monster") and not isSet(public(line.finished))
+                and type(need) == "number" and type(have) == "number" and have < need then return false end
+        end
     end
     if flagged then return true end
+    local hasData = not HaveQuestData or isSet(read(HaveQuestData, id))
     if not record or not (record[3] and record[3][1]) or not record[4] or isSet(public(info.startEvent))
-        or isSet(read(IsQuestSequenced, id)) or (HaveQuestData and not isSet(read(HaveQuestData, id))) then
+        or isSet(read(IsQuestSequenced, id)) or not hasData then
         return false
     end
     local count = read(api.GetNumQuestObjectives, id)
     -- nil while loading is ambiguous. A cached quest with an explicit native
     -- count of zero also occurs for delivery quests that return no table.
-    if not lines and not (count == 0 and isSet(read(HaveQuestData, id))) then return false end
+    if not lines and not (count == 0 and HaveQuestData and hasData) then return false end
     local n = lines and #lines or 0
     if (count and count ~= n) or n ~= #record[4] then return false end
     local price = read(api.GetRequiredMoney, id)
@@ -215,20 +369,25 @@ local function readyToHandIn(id, info, lines, record)
     if n == 0 then
         local handover = record[6]
         if not handover then return false end
-        for _, item in ipairs(handover) do
-            if (read(C_Item and C_Item.GetItemCount or GetItemCount, item) or 0) < 1 then return false end
+        local getCount = C_Item and C_Item.GetItemCount or GetItemCount
+        for i = 1, #handover do
+            if (read(getCount, handover[i]) or 0) < 1 then return false end
         end
     else
         -- Forever occasionally completes every item row without setting its
         -- quest-level flag. Require all known and live rows to corroborate it.
         local matched = matchGoals(lines, record[4])
-        for i, line in ipairs(lines) do
-            local goal = matched[i]
-            if public(line.type) ~= "item" or not isSet(public(line.finished)) or not goal or goal[1] ~= 2 then return false end
+        for i = 1, n do
+            local line, goal = lines[i], matched[i]
+            if public(line.type) ~= "item" or not isSet(public(line.finished)) or not goal or goal[1] ~= 2 then
+                return false, matched
+            end
             local item = public(line.objectID)
-            if type(item) == "number" and item > 0 and item ~= goal[2] then return false end
+            if type(item) == "number" and item > 0 and item ~= goal[2] then return false, matched end
             local have, need = public(line.numFulfilled), public(line.numRequired)
-            if type(have) ~= "number" or type(need) ~= "number" or need <= 0 or have < need or need ~= goal[3] then return false end
+            if type(have) ~= "number" or type(need) ~= "number" or need <= 0 or have < need or need ~= goal[3] then
+                return false, matched
+            end
         end
     end
     return true
@@ -239,7 +398,7 @@ local function questActions(ctx, info, id)
     local title = public(info.title) or read(C_QuestLog.GetTitleForQuestID, id)
         or (record and record[1]) or L.QUEST_N:format(id)
     local lines = read(C_QuestLog.GetQuestObjectives, id)
-    local ready = readyToHandIn(id, info, lines, record)
+    local ready, preMatched = readyToHandIn(id, info, lines, record)
     lines = lines or {}
     local level = read(C_QuestLog.GetQuestDifficultyLevel, id)
     if not level or level <= 0 then level = public(info.level) end
@@ -263,7 +422,7 @@ local function questActions(ctx, info, id)
     -- open line only if the database doesn't locate that individual line.
     local first, fallback
     if not ready then
-        local matched = matchGoals(lines, goals)
+        local matched = preMatched or matchGoals(lines, goals)
         local count = #lines > 0 and #lines or #goals
         for i = 1, count do
             local line, goal = lines[i], matched[i]
@@ -291,7 +450,7 @@ local function questActions(ctx, info, id)
             elseif #goals == 0 and #lines == 1 and ender then
                 local recipient = ender[1]:lower()
                 local text = (public(lines[1].text) or ""):lower()
-                if public(lines[1].type) == "talkto" or text:find(recipient, 1, true) then
+                if public(lines[1].type) == "talkto" or (recipient ~= "" and text:find(recipient, 1, true)) then
                     first.choices = handins
                 end
             end
@@ -312,23 +471,42 @@ local function distance(a, b)
     if not b then return UNKNOWN end
     if not a then return 0 end
     if a.map ~= b.map then return CROSS end
-    return ((b.x - a.x)^2 + (b.y - a.y)^2)^0.5
+    local dx, dy = b.x - a.x, b.y - a.y
+    return sqrt(dx * dx + dy * dy)
 end
 
 local function nearest(from, choices)
-    local best, cost = nil, UNKNOWN
-    for _, p in ipairs(choices) do
-        local d = distance(from, p)
-        if d < cost then best, cost = p, d end
+    local n = #choices
+    if n == 0 then return nil, UNKNOWN end
+    if not from then return choices[1], 0 end
+    local fMap, fx, fy = from.map, from.x, from.y
+    local bestSame, bestSq = nil, huge
+    local bestCross = nil
+    for i = 1, n do
+        local p = choices[i]
+        if p.map == fMap then
+            local dx, dy = p.x - fx, p.y - fy
+            local sq = dx * dx + dy * dy
+            if sq < bestSq then bestSame, bestSq = p, sq end
+        elseif not bestCross then
+            bestCross = p
+        end
     end
-    return best, cost
+    if bestSame then
+        local d = sqrt(bestSq)
+        if not bestCross or d < CROSS then return bestSame, d end
+    end
+    if bestCross then return bestCross, CROSS end
+    return nil, UNKNOWN
 end
 
 local function greedy(steps, player)
+    local nSteps = #steps
     local ordered, current = {}, player
-    while #ordered < #steps do
+    for count = 1, nSteps do
         local best, point, cost
-        for _, step in ipairs(steps) do
+        for i = 1, nSteps do
+            local step = steps[i]
             if not step.used and (step.kind ~= "turnin" or step.batch.remaining == 0) then
                 local p, d = nearest(current, step.choices)
                 if not cost or d < cost then best, point, cost = step, p, d end
@@ -336,7 +514,7 @@ local function greedy(steps, player)
         end
         best.used, best.point = true, point
         if best.kind == "objective" then best.batch.remaining = best.batch.remaining - 1 end
-        ordered[#ordered + 1] = best
+        ordered[count] = best
         current = point or current
     end
     return ordered
@@ -347,30 +525,36 @@ end
 -- The insertion window never crosses a quest's own prerequisites.
 local function shorten(route, player)
     local n = #route
-    for pass = 1, 3 do
+    if n < 2 then return end
+    for _ = 1, 3 do
         local changed = false
         for i = n, 1, -1 do
             local step = route[i]
             local p = step.point
-            local prev = i == 1 and player or route[i-1] and route[i-1].point
-            local nxt = route[i+1] and route[i+1].point
+            local prev = i == 1 and player or route[i - 1] and route[i - 1].point
+            local nxt = route[i + 1] and route[i + 1].point
             if p and prev and (i == n or nxt) then
                 local saved = distance(prev, p) + (nxt and distance(p, nxt) - distance(prev, nxt) or 0)
                 local best, bestGain = nil, 0.5
                 -- j is the index of the step before the inserted stop.
                 local lo, hi = 0, n
-                for k, other in ipairs(route) do
-                    if other.questID == step.questID then
-                        if step.kind == "turnin" and other.kind == "objective" then lo = math.max(lo, k) end
-                        if step.kind == "objective" and other.kind == "turnin" then hi = k - 1 end
+                local qid, skind = step.questID, step.kind
+                for k = 1, n do
+                    local other = route[k]
+                    if other.questID == qid then
+                        if skind == "turnin" and other.kind == "objective" and k > lo then lo = k end
+                        if skind == "objective" and other.kind == "turnin" and k - 1 < hi then hi = k - 1 end
                     end
                 end
                 for j = lo, hi do
-                    local a = j == 0 and player or route[j] and route[j].point
-                    local b = route[j+1] and route[j+1].point
-                    if j ~= i and j ~= i-1 and a and (j == n or b) then
-                        local extra = distance(a, p) + (b and distance(p, b) - distance(a, b) or 0)
-                        if saved - extra > bestGain then best, bestGain = j, saved - extra end
+                    if j ~= i and j ~= i - 1 then
+                        local a = j == 0 and player or route[j] and route[j].point
+                        local b = route[j + 1] and route[j + 1].point
+                        if a and (j == n or b) then
+                            local extra = distance(a, p) + (b and distance(p, b) - distance(a, b) or 0)
+                            local gain = saved - extra
+                            if gain > bestGain then best, bestGain = j, gain end
+                        end
                     end
                 end
                 if best then
@@ -387,34 +571,41 @@ end
 -- After changing the order, another spawn of the same target can now sit
 -- closer to both neighbouring stops (especially for mobs in several zones).
 local function refineSpawns(route, player)
-    local prev = player
-    for i, step in ipairs(route) do
-        if step.point and #step.choices > 1 then
-            local nxt = route[i+1] and route[i+1].point
-            local function localCost(p)
-                return distance(prev, p) + (nxt and distance(p, nxt) or 0)
-            end
-            local cost = localCost(step.point)
-            for _, p in ipairs(step.choices) do
-                local candidate = localCost(p)
-                if candidate < cost then step.point, cost = p, candidate end
+    local prev, moved = player, false
+    local n = #route
+    for i = 1, n do
+        local step = route[i]
+        local choices = step.choices
+        if step.point and #choices > 1 then
+            local nxt = route[i + 1] and route[i + 1].point
+            local cost = distance(prev, step.point) + (nxt and distance(step.point, nxt) or 0)
+            for j = 1, #choices do
+                local p = choices[j]
+                local candidate = distance(prev, p) + (nxt and distance(p, nxt) or 0)
+                if candidate < cost then
+                    step.point, cost, moved = p, candidate, true
+                end
             end
         end
         prev = step.point or prev
     end
+    return moved
 end
 
 -- Finish the hand-ins in the player's immediate vicinity before optimising
 -- the rest of the trip. Use a fixed radius from the player so a chain of
 -- close recipients cannot pull a distant town into the local group.
 local function nearby(player, p, radius)
+    if not player or p.map ~= player.map then return false end
     radius = radius or 150
-    return player and p.map == player.map and (p.x-player.x)^2 + (p.y-player.y)^2 <= radius^2
+    local dx, dy = p.x - player.x, p.y - player.y
+    return dx * dx + dy * dy <= radius * radius
 end
 
 function ns.HasNearbyTurnIn(player, points)
-    for _, p in ipairs(points or {}) do
-        if nearby(player, p) then return true end
+    if not points then return false end
+    for i = 1, #points do
+        if nearby(player, points[i]) then return true end
     end
     return false
 end
@@ -428,8 +619,12 @@ local NEIGHBOURHOOD = 400
 
 -- Clear the marks of a previous greedy pass over these steps.
 local function unmark(steps)
-    for _, step in ipairs(steps) do step.used, step.point, step.batch.remaining = nil, nil, 0 end
-    for _, step in ipairs(steps) do
+    for i = 1, #steps do
+        local step = steps[i]
+        step.used, step.point, step.batch.remaining = nil, nil, 0
+    end
+    for i = 1, #steps do
+        local step = steps[i]
         if step.kind == "objective" then step.batch.remaining = step.batch.remaining + 1 end
     end
 end
@@ -437,23 +632,27 @@ end
 local function orderStops(steps, player, home)
     local route = greedy(steps, player)
     local n = 0
-    while home and route[n+1] and route[n+1].point and nearby(home, route[n+1].point, NEIGHBOURHOOD) do
+    while home and route[n + 1] and route[n + 1].point and nearby(home, route[n + 1].point, NEIGHBOURHOOD) do
         n = n + 1
     end
     if n > 0 and n < #route then
         local here, rest = {}, {}
-        for i, step in ipairs(route) do
+        for i = 1, #route do
             local group = i <= n and here or rest
-            group[#group+1] = step
+            group[#group + 1] = route[i]
         end
         unmark(here)
         route = orderStops(here, player)
         unmark(rest)
-        for _, step in ipairs(orderStops(rest, route[#route].point or player)) do route[#route+1] = step end
+        local tail = orderStops(rest, route[#route].point or player)
+        for i = 1, #tail do route[#route + 1] = tail[i] end
         return route
     end
     shorten(route, player)
-    refineSpawns(route, player)
+    if refineSpawns(route, player) then
+        shorten(route, player)
+        refineSpawns(route, player)
+    end
     return route
 end
 
@@ -472,18 +671,6 @@ end
 -- Questie, which keeps the native watch list in step): only the quests still
 -- tracked count. With none tracked, for instance with auto-tracking off,
 -- every held quest counts as before.
-local function trackedQuests(api, count)
-    local tracked, any = {}, false
-    for i = 1, count do
-        local info = read(api.GetInfo, i)
-        local id = info and public(info.questID)
-        if type(id) == "number" and id > 0 and not isSet(public(info.isHeader)) and isWatched(api, id, i) then
-            tracked[id], any = true, true
-        end
-    end
-    return any and tracked or nil
-end
-
 function ns.JournalPlan(player, gap)
     loadNames()
     local api = C_QuestLog
@@ -492,44 +679,55 @@ function ns.JournalPlan(player, gap)
     end
     local level = read(UnitLevel, "player")
     local ctx = {steps = {}, entities = {}, liveBounds = {}, mapQuests = {},
-        maxLevel = (level and level > 0) and level + math.max(0, tonumber(gap) or 2) or math.huge}
-    local deferred, seen = 0, {}
+        maxLevel = (level and level > 0) and level + max(0, tonumber(gap) or 2) or huge}
+    local entries, nEntries, seen, anyWatched = {}, 0, {}, false
     local count = read(api.GetNumQuestLogEntries) or 0
-    local tracked = trackedQuests(api, count)
     for i = 1, count do
         local info = read(api.GetInfo, i)
         local id = info and public(info.questID)
         if type(id) == "number" and id > 0 and not seen[id] and not isSet(public(info.isHeader))
-            and not isSet(public(info.isHidden)) and not isSet(read(api.IsFailed, id))
-            and (not tracked or tracked[id]) then
+            and not isSet(public(info.isHidden)) and not isSet(read(api.IsFailed, id)) then
             seen[id] = true
-            if not questActions(ctx, info, id) then deferred = deferred + 1 end
+            local watched = isWatched(api, id, i) and true or false
+            if watched then anyWatched = true end
+            nEntries = nEntries + 1
+            entries[nEntries] = {info = info, id = id, watched = watched}
+        end
+    end
+    local deferred = 0
+    for i = 1, nEntries do
+        local entry = entries[i]
+        if not anyWatched or entry.watched then
+            if not questActions(ctx, entry.info, entry.id) then deferred = deferred + 1 end
         end
     end
     if #ctx.steps == 0 then
         return {}, deferred > 0 and L.ALL_ABOVE or L.NO_ACTIVE
     end
     local localStops, otherStops, readyPoints = {}, {}, {}
-    for _, step in ipairs(ctx.steps) do
+    for i = 1, #ctx.steps do
+        local step = ctx.steps[i]
         if step.readyToTurnIn then
             local here = {}
-            for _, p in ipairs(step.choices) do
-                readyPoints[#readyPoints+1] = p
-                if nearby(player, p) then here[#here+1] = p end
+            local choices = step.choices
+            for j = 1, #choices do
+                local p = choices[j]
+                readyPoints[#readyPoints + 1] = p
+                if nearby(player, p) then here[#here + 1] = p end
             end
             if #here > 0 then
                 step.localTurnIn, step.choices = true, here
             end
         end
         local group = step.localTurnIn and localStops or otherStops
-        group[#group+1] = step
+        group[#group + 1] = step
     end
     local route = orderStops(localStops, player)
     local last = route[#route]
-    for _, step in ipairs(orderStops(otherStops, last and last.point or player, player)) do
-        route[#route+1] = step
-    end
-    for _, step in ipairs(route) do
+    local rest = orderStops(otherStops, last and last.point or player, player)
+    for i = 1, #rest do route[#route + 1] = rest[i] end
+    for i = 1, #route do
+        local step = route[i]
         if step.recipient and step.point and step.point.name then step.title = step.recipient:format(step.point.name) end
         step.used, step.batch, step.choices, step.recipient = nil, nil, nil, nil
     end
@@ -545,7 +743,7 @@ function ns.JournalDiagnostics(player, gap)
     local out = {time = read(date, "%Y-%m-%d %H:%M:%S"), level = read(UnitLevel, "player"), gap = gap, quests = {},
         player = player and {map = player.map, x = player.x, y = player.y, uiMapID = player.uiMapID}}
     if not (api and api.GetNumQuestLogEntries and api.GetInfo) then return out end
-    local ctx = {steps = {}, entities = {}, liveBounds = {}, mapQuests = {}, maxLevel = math.huge}
+    local ctx = {steps = {}, entities = {}, liveBounds = {}, mapQuests = {}, maxLevel = huge}
     for i = 1, read(api.GetNumQuestLogEntries) or 0 do
         local info = read(api.GetInfo, i)
         local id = info and public(info.questID)
@@ -568,11 +766,12 @@ function ns.JournalDiagnostics(player, gap)
                 local closest
                 for _, p in ipairs(entityPoints(record[3] or {}, ctx)) do
                     if player and p.map == player.map then
-                        local d = math.sqrt((p.x - player.x)^2 + (p.y - player.y)^2)
+                        local dx, dy = p.x - player.x, p.y - player.y
+                        local d = sqrt(dx * dx + dy * dy)
                         if not closest or d < closest then closest = d end
                     end
                 end
-                q.handinDistance = closest and math.floor(closest + .5)
+                q.handinDistance = closest and floor(closest + .5)
             end
             out.quests[#out.quests + 1] = q
         end

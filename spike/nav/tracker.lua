@@ -4,6 +4,8 @@ local L = ns.L
 local tracker, subtitle, title, detail, following, currentNote
 local header, resumeButton, minimapButton
 local panel, gapText, hearth, arrowCheck, themeText
+local lastMode, lastTitle, lastDetail, lastNextTitle, lastHasDetail
+local trackerReady = false
 local function label(parent, font, width)
     local text = parent:CreateFontString(nil, "OVERLAY", font)
     text:SetWidth(width)
@@ -89,17 +91,37 @@ function ns.UpdateTracker(model)
         following = label(tracker, "GameFontHighlightSmall", 205)
         following:SetTextColor(0.82, 0.80, 0.72)
     end
-    currentNote=model.note
-    local showResume = model.mode == L.MODE_GPS
-    header:SetWidth(showResume and 84 or 130)
-    resumeButton:SetShown(showResume)
-    subtitle:SetText(model.mode and "EZpex · " .. model.mode or "EZpex")
-    title:SetText(model.title)
-    detail:SetText(model.detail or "")
-    following:ClearAllPoints()
-    local hasDetail = model.detail and model.detail ~= ""
-    following:SetPoint("TOPLEFT", hasDetail and detail or title, "BOTTOMLEFT", 0, -4)
-    following:SetText(model.nextTitle and L.THEN:format(model.nextTitle) or "")
+    currentNote = model.note
+    local mode = model.mode
+    if not trackerReady or mode ~= lastMode then
+        lastMode = mode
+        local showResume = mode == L.MODE_GPS
+        header:SetWidth(showResume and 84 or 130)
+        resumeButton:SetShown(showResume)
+        subtitle:SetText(mode and "EZpex · " .. mode or "EZpex")
+    end
+    local titleText = model.title
+    if not trackerReady or titleText ~= lastTitle then
+        lastTitle = titleText
+        title:SetText(titleText)
+    end
+    local detailText = model.detail or ""
+    local hasDetail = detailText ~= ""
+    if not trackerReady or detailText ~= lastDetail then
+        lastDetail = detailText
+        detail:SetText(detailText)
+    end
+    if not trackerReady or hasDetail ~= lastHasDetail then
+        lastHasDetail = hasDetail
+        following:ClearAllPoints()
+        following:SetPoint("TOPLEFT", hasDetail and detail or title, "BOTTOMLEFT", 0, -4)
+    end
+    local nextTitle = model.nextTitle
+    if not trackerReady or nextTitle ~= lastNextTitle then
+        lastNextTitle = nextTitle
+        following:SetText(nextTitle and L.THEN:format(nextTitle) or "")
+    end
+    trackerReady = true
 end
 
 function ns.RefreshOptions()
@@ -123,7 +145,7 @@ local function makePanel()
         heading:SetPoint("TOPLEFT",15,-6)
         heading:SetText("EZpex")
     end
-    UISpecialFrames[#UISpecialFrames+1] = "EZpexOptionsFrame"
+    if UISpecialFrames then UISpecialFrames[#UISpecialFrames + 1] = "EZpexOptionsFrame" end
     gapText=label(panel,"GameFontHighlight",224)
     gapText:SetPoint("TOPLEFT",24,-44)
     button(panel,"-",31,256,-38,function() ns.ChangeGap(-1) end)

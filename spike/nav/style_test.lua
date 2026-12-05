@@ -10,6 +10,8 @@ local function widget(kind, sublevel)
     function w:SetVertexColor(r, g, b, a) self.color = {r, g, b, a} end
     function w:SetTexture(file) self.file = file end
     function w:SetRotation(angle) self.angle = angle end
+    function w:SetSize(size) self.size = size end
+    function w:SetThickness(width) self.width = width end
     made[#made + 1] = w
     return setmetatable(w, {__index = function(_, k) if k ~= "CreateAnimationGroup" and k:match("^%u") then return function() end end end})
 end
@@ -73,4 +75,42 @@ m:place(parent, "TOPLEFT", 3, 4, false)
 assert(not ring.shown and shown("texture", nil, "pin") == 1, "switching theme swaps the mark")
 m:hide()
 assert(shown("texture") == 0, "marker hides")
+
+-- Zooming scales the map canvas: lines and marks counter it to keep their size on screen.
+local function widest(kind)
+    local most = 0
+    for _, w in ipairs(made) do
+        if w.kind == kind and w.shown then most = math.max(most, w.width or w.size or 0) end
+    end
+    return most
+end
+ns.SetRouteTheme("lisere")
+p:begin(); p:segment(0, 0, 100, 0); p:finish()
+local near = widest("line")
+p:begin(4); p:segment(0, 0, 100, 0); p:finish()
+assert(math.abs(widest("line") * 4 - near) < 1e-9, "a canvas zoomed 4x draws lines 4x thinner on it")
+p:begin(1); p:segment(0, 0, 100, 0); p:finish()
+assert(widest("line") == near, "zooming back out restores the width")
+ns.SetRouteTheme("neon")
+p:begin(40); p:segment(0, 0, 4000, 0); p:finish()
+assert(shown("texture", nil, "glow") <= 800, "deep zoom keeps the number of stamps bounded")
+ns.SetRouteTheme("tresor")
+p:begin(40); p:segment(0, 0, 4000, 0); p:finish()
+assert(shown("line", 2) <= 800, "deep zoom keeps treasure dashes bounded: " .. shown("line", 2))
+for _, key in ipairs({"neon", "fleches", "tresor"}) do
+    ns.SetRouteTheme(key)
+    p:begin(); p:segment(10, 10, 10, 10); p:segment(10, 10, 40, 10); p:finish()
+    for _, w in ipairs(made) do
+        if w.shown then
+            if w.x then assert(w.x == w.x and w.y == w.y, key .. ": NaN stamp on zero-length segment") end
+            if w.x1 then assert(w.x1 == w.x1 and w.x2 == w.x2, key .. ": NaN line on zero-length segment") end
+        end
+    end
+end
+p:clear()
+m:place(parent, "TOPLEFT", 3, 4, false)
+local size = widest("texture")
+m:place(parent, "TOPLEFT", 3, 4, false, 2)
+assert(math.abs(widest("texture") * 2 - size) < 1e-9, "the mark keeps its size on screen")
+m:hide()
 print("Route themes: six styles, reuse, clear and destination marks")
