@@ -39,7 +39,7 @@ end
 rows = {{isHeader=true}, quest(66), {questID=66}, {questID=7,isHidden=true}}
 assert(db.quests[66][2] == 28)
 local route, why = ns.JournalPlan(darkshire, 2)
-assert(#route == 0 and why:find("seuil"))
+assert(#route == 0 and why:find("écarts de niveau"))
 ready[66] = true
 route = ns.JournalPlan(darkshire, 2)
 assert(#route == 1 and route[1].kind == "turnin")
@@ -52,6 +52,17 @@ print(("66, personnage 22, quête 28, seuil +2 : %s (%.1f, %.1f)"):format(route[
 ready[66] = false
 route = ns.JournalPlan(darkshire, 6)
 assert(#route == 1 and route[1].kind == "objective" and route[1].point.uiMapID == 1431)
+-- The lower gap is separate: at level 40, a level 28 quest is 12 levels under.
+level = 40
+assert(#ns.JournalPlan(darkshire, 2) == 1, "no lower limit by default")
+assert(#ns.JournalPlan(darkshire, 2, 12) == 1, "a quest exactly at the lower gap counts")
+route, why = ns.JournalPlan(darkshire, 2, 11)
+assert(#route == 0 and why:find("écarts de niveau"), "a quest under the lower gap waits")
+ready[66] = true
+route = ns.JournalPlan(darkshire, 2, 0)
+assert(#route == 1 and route[1].kind == "turnin", "a ready quest ignores the lower gap")
+ready[66] = false
+level = 22
 
 -- Forever can leave its completion flag false for a delivery and for item
 -- collections whose last line just finished. Verify live data before inferring.

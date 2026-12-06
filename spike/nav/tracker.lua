@@ -3,7 +3,7 @@ local _, ns = ...
 local L = ns.L
 local tracker, subtitle, title, detail, following, currentNote
 local header, resumeButton, minimapButton
-local panel, gapText, hearth, arrowCheck, themeText
+local panel, gapText, belowText, hearth, arrowCheck, themeText
 local lastMode, lastTitle, lastDetail, lastNextTitle, lastHasDetail
 local trackerReady = false
 local function label(parent, font, width)
@@ -128,6 +128,7 @@ function ns.RefreshOptions()
     if not panel or not panel:IsShown() then return end
     local db = ns.Options()
     gapText:SetText(L.GAP:format(db.gap))
+    belowText:SetText(db.gapBelow and L.GAP_BELOW:format(db.gapBelow) or L.GAP_BELOW_OFF)
     hearth:SetChecked(db.hearth)
     arrowCheck:SetChecked(db.arrow)
     if ns.RouteStyle then themeText:SetText(L.THEME:format(L["THEME_" .. ns.RouteStyle.current.key])) end
@@ -135,7 +136,7 @@ end
 
 local function makePanel()
     panel = CreateFrame("Frame", "EZpexOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    panel:SetSize(354, 182)
+    panel:SetSize(354, 208)
     panel:SetPoint("CENTER")
     panel:SetFrameStrata("DIALOG")
     panel:EnableMouse(true)
@@ -150,9 +151,13 @@ local function makePanel()
     gapText:SetPoint("TOPLEFT",24,-44)
     button(panel,"-",31,256,-38,function() ns.ChangeGap(-1) end)
     button(panel,"+",31,295,-38,function() ns.ChangeGap(1) end)
+    belowText=label(panel,"GameFontHighlight",224)
+    belowText:SetPoint("TOPLEFT",24,-70)
+    button(panel,"-",31,256,-64,function() ns.ChangeGapBelow(-1) end)
+    button(panel,"+",31,295,-64,function() ns.ChangeGapBelow(1) end)
     hearth=CreateFrame("CheckButton",nil,panel,"UICheckButtonTemplate")
     hearth:SetSize(24,24)
-    hearth:SetPoint("TOPLEFT",21,-72)
+    hearth:SetPoint("TOPLEFT",21,-98)
     local hearthLabel=label(hearth,"GameFontHighlight",248)
     hearthLabel:SetPoint("LEFT",hearth,"RIGHT",4,0)
     hearthLabel:SetText(L.HEARTH)
@@ -160,16 +165,16 @@ local function makePanel()
     hearth:SetScript("OnClick",function() ns.SetHearth(hearth:GetChecked() and true or false) end)
     arrowCheck=CreateFrame("CheckButton",nil,panel,"UICheckButtonTemplate")
     arrowCheck:SetSize(24,24)
-    arrowCheck:SetPoint("TOPLEFT",21,-98)
+    arrowCheck:SetPoint("TOPLEFT",21,-124)
     local arrowLabel=label(arrowCheck,"GameFontHighlight",248)
     arrowLabel:SetPoint("LEFT",arrowCheck,"RIGHT",4,0)
     arrowLabel:SetText(L.ARROW_OPTION)
     arrowCheck:SetHitRectInsets(0,-212,0,0)
     arrowCheck:SetScript("OnClick",function() ns.SetArrow(arrowCheck:GetChecked() and true or false) end)
     themeText=label(panel,"GameFontHighlight",224)
-    themeText:SetPoint("TOPLEFT",24,-139)
-    button(panel,"<",31,256,-133,function() ns.ChangeRouteTheme(-1) end)
-    button(panel,">",31,295,-133,function() ns.ChangeRouteTheme(1) end)
+    themeText:SetPoint("TOPLEFT",24,-165)
+    button(panel,"<",31,256,-159,function() ns.ChangeRouteTheme(-1) end)
+    button(panel,">",31,295,-159,function() ns.ChangeRouteTheme(1) end)
     panel:Hide()
 end
 function ns.ToggleOptions()

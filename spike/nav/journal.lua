@@ -409,7 +409,7 @@ local function questActions(ctx, info, id)
     local level = read(C_QuestLog.GetQuestDifficultyLevel, id)
     if not level or level <= 0 then level = public(info.level) end
     if not level or level <= 0 then level = record and record[2] end
-    if not ready and level and level > ctx.maxLevel then return false end
+    if not ready and level and (level > ctx.maxLevel or level < ctx.minLevel) then return false end
 
     local goals = record and record[4] or {}
     local finishes = record and record[3] or {}
@@ -677,15 +677,20 @@ end
 -- Questie, which keeps the native watch list in step): only the quests still
 -- tracked count. With none tracked, for instance with auto-tracking off,
 -- every held quest counts as before.
-function ns.JournalPlan(player, gap)
+-- gap: levels allowed above the character (default 2); below: levels allowed
+-- under it, or nil for no lower limit. A quest ready to hand in always counts.
+function ns.JournalPlan(player, gap, below)
     loadNames()
     local api = C_QuestLog
     if not (api and api.GetNumQuestLogEntries and api.GetInfo) then
         return {}, L.LOG_UNAVAILABLE
     end
     local level = read(UnitLevel, "player")
+    local known = level and level > 0
+    below = tonumber(below)
     local ctx = {steps = {}, entities = {}, liveBounds = {}, mapQuests = {},
-        maxLevel = (level and level > 0) and level + max(0, tonumber(gap) or 2) or huge}
+        maxLevel = known and level + max(0, tonumber(gap) or 2) or huge,
+        minLevel = (known and below) and level - max(0, below) or -huge}
     local entries, nEntries, seen, anyWatched = {}, 0, {}, false
     local count = read(api.GetNumQuestLogEntries) or 0
     for i = 1, count do
@@ -708,7 +713,7 @@ function ns.JournalPlan(player, gap)
         end
     end
     if #ctx.steps == 0 then
-        return {}, deferred > 0 and L.ALL_ABOVE or L.NO_ACTIVE
+        return {}, deferred > 0 and L.OUT_OF_RANGE or L.NO_ACTIVE
     end
     local localStops, otherStops, readyPoints = {}, {}, {}
     for i = 1, #ctx.steps do
@@ -743,13 +748,13 @@ end
 -- /ezpex diag: what the client reports for each held quest, what EZpex
 -- concludes from it, and the resulting order of stops. Kept in the saved
 -- variables so a bug seen in game can be read back after a /reload.
-function ns.JournalDiagnostics(player, gap)
+function ns.JournalDiagnostics(player, gap, below)
     loadNames()
     local api = C_QuestLog
-    local out = {time = read(date, "%Y-%m-%d %H:%M:%S"), level = read(UnitLevel, "player"), gap = gap, quests = {},
+    local out = {time = read(date, "%Y-%m-%d %H:%M:%S"), level = read(UnitLevel, "player"), gap = gap, below = below, quests = {},
         player = player and {map = player.map, x = player.x, y = player.y, uiMapID = player.uiMapID}}
     if not (api and api.GetNumQuestLogEntries and api.GetInfo) then return out end
-    local ctx = {steps = {}, entities = {}, liveBounds = {}, mapQuests = {}, maxLevel = huge}
+    local ctx = {steps = {}, entities = {}, liveBounds = {}, mapQuests = {}, maxLevel = huge, minLevel = -huge}
     for i = 1, read(api.GetNumQuestLogEntries) or 0 do
         local info = read(api.GetInfo, i)
         local id = info and public(info.questID)
@@ -783,7 +788,7 @@ function ns.JournalDiagnostics(player, gap)
         end
     end
     out.route = {}
-    for i, s in ipairs(ns.JournalPlan(player, gap)) do
+    for i, s in ipairs(ns.JournalPlan(player, gap, below)) do
         out.route[i] = {kind = s.kind, quest = s.questID, title = s.title, ready = s.readyToTurnIn,
             localTurnIn = s.localTurnIn, x = s.point and s.point.x, y = s.point and s.point.y}
     end

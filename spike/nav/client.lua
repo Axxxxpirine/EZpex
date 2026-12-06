@@ -274,7 +274,7 @@ local function refreshPlan(force, pos)
     plannedAt = read(GetTime)
     if pos == nil then pos = playerPosition() end
     local steps, message
-    steps, message, readyPoints = ns.JournalPlan(pos, db.gap)
+    steps, message, readyPoints = ns.JournalPlan(pos, db.gap, db.gapBelow)
     current, following, emptyMessage = steps and steps[1], steps and steps[2], message
     refreshTravel(force, pos)
     if ns.RefreshOptions then ns.RefreshOptions() end
@@ -283,6 +283,20 @@ end
 function ns.Options() return db end
 function ns.ChangeGap(delta)
     db.gap = max(0, min(60, db.gap + delta))
+    refreshPlan(false)
+end
+-- Levels allowed under the character: 0 to GAP_BELOW_MAX, then no limit
+-- (false). Off by default, so low quests keep counting until it is set.
+local GAP_BELOW_MAX = 15
+ns.GAP_BELOW_MAX = GAP_BELOW_MAX
+function ns.ChangeGapBelow(delta)
+    local below = db.gapBelow
+    if not below then
+        if delta >= 0 then return end
+        below = GAP_BELOW_MAX + 1
+    end
+    below = max(0, below + delta)
+    db.gapBelow = below <= GAP_BELOW_MAX and below or false
     refreshPlan(false)
 end
 function ns.SetHearth(enabled)
@@ -425,6 +439,8 @@ driver:SetScript("OnEvent", function(_, event, ...)
         db = EZpexCharacter
         db.mode, db.guide = nil, nil -- the Guide mode was removed on 04.12.2026
         db.gap = max(0, min(60, tonumber(db.gap) or 2))
+        local below = tonumber(db.gapBelow)
+        db.gapBelow = below and max(0, min(GAP_BELOW_MAX, math.floor(below))) or false
         db.hearth = db.hearth == true
         db.arrow = db.arrow == true
         db.travel = type(db.travel) == "table" and db.travel or {}
@@ -502,7 +518,7 @@ local function command(input)
         local now = read(GetTime)
         local shown = current and {title = current.title, quest = current.questID, kind = current.kind,
             ready = current.readyToTurnIn} or nil
-        db.diag = ns.JournalDiagnostics(playerPosition(), db.gap)
+        db.diag = ns.JournalDiagnostics(playerPosition(), db.gap, db.gapBelow)
         db.diag.shown, db.diag.manual = shown, manual ~= nil
         db.diag.planAge = plannedAt and now and now - plannedAt
         db.diag.events = {}
