@@ -203,7 +203,7 @@ local function updateTracker()
     if manual and current then nextTitle = current.title end
     ns.UpdateTracker({
         mode = manual and L.MODE_GPS or nil,
-        title = manual and L.GO_MARKED or (current and current.title) or emptyMessage or L.NO_QUEST_LOG,
+        title = manual and (manual.label or L.GO_MARKED) or (current and current.title) or emptyMessage or L.NO_QUEST_LOG,
         detail = text, nextTitle = nextTitle, note = not manual and current and current.note or nil,
     })
 end
@@ -330,6 +330,66 @@ local function onMapClick(canvas, button)
     return true
 end
 
+-- /ezpex munitions [flèches|balles]: guide to the nearest vendor of the
+-- ammunition the ranged weapon fires (either kind without bow, crossbow or gun).
+local BOWS, GUNS, CROSSBOWS, RANGED_SLOT = 2, 3, 18, 18
+local ARROWS, BULLETS, EITHER = 1, 2, 3 -- as ns.NearestAmmoVendor reads them
+local AMMO_WORDS = {fleches = ARROWS, ["flèches"] = ARROWS, arrows = ARROWS, balles = BULLETS, bullets = BULLETS}
+local function weaponAmmo()
+    local id = read(GetInventoryItemID, "player", INVSLOT_RANGED or RANGED_SLOT)
+    local info = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    if not id or not info then return EITHER end
+    local ok, _, _, _, _, _, classID, subclassID = pcall(info, id)
+    if not ok or public(classID) ~= 2 then return EITHER end
+    subclassID = public(subclassID)
+    if subclassID == BOWS or subclassID == CROSSBOWS then return ARROWS end
+    if subclassID == GUNS then return BULLETS end
+    return EITHER
+end
+ns.WeaponAmmo = weaponAmmo
+local AMMO_TITLES = {[ARROWS] = L.BUY_ARROWS, [BULLETS] = L.BUY_BULLETS, [EITHER] = L.BUY_AMMO}
+local function playerSide()
+    local faction = read(UnitFactionGroup, "player")
+    return faction == "Alliance" and "A" or faction == "Horde" and "H" or nil
+end
+
+-- A service place found for a command: one chat line (title, zone with the map
+-- coordinates players type, straight-line distance), then the GPS goal.
+local function guideToService(place, title, distance)
+    place.label = title:format(place.name)
+    local info = place.uiMapID and read(C_Map.GetMapInfo, place.uiMapID)
+    local where = info and public(info.name)
+    if where and C_Map.GetMapPosFromWorldPos and CreateVector2D then
+        local _, mapPos = read(C_Map.GetMapPosFromWorldPos, place.map, CreateVector2D(place.x, place.y), place.uiMapID)
+        local u, v
+        if mapPos then u, v = read(mapPos.GetXY, mapPos) end
+        if fraction(u) and fraction(v) then where = ("%s %.1f, %.1f"):format(where, u * 100, v * 100) end
+    end
+    notice(("%s · %s%s"):format(place.label, where and where .. " · " or "", L.STRAIGHT:format(ns.FormatDistance(distance))))
+    manual = place
+    manual.announce = true
+    refreshTravel(true)
+end
+
+function ns.GoToAmmoVendor(word)
+    local kinds = AMMO_WORDS[word or ""] or weaponAmmo()
+    local pos = playerPosition()
+    if not pos then notice(L.ERR_NO_POSITION) return end
+    local vendor, distance = ns.NearestAmmoVendor(pos, kinds, playerSide())
+    if not vendor then notice(L.AMMO_NONE) return end
+    guideToService(vendor, AMMO_TITLES[kinds], distance)
+end
+
+-- /ezpex classe: the nearest trainer of the character's class.
+function ns.GoToClassTrainer()
+    local pos = playerPosition()
+    if not pos then notice(L.ERR_NO_POSITION) return end
+    local _, class = read(UnitClass, "player")
+    local trainer, distance = ns.NearestClassTrainer(pos, class, playerSide(), read(UnitLevel, "player"))
+    if not trainer then notice(L.TRAINER_NONE) return end
+    guideToService(trainer, L.TRAIN_WITH, distance)
+end
+
 local hooked
 local function attachMap()
     local map = WorldMapFrame
@@ -338,6 +398,7 @@ local function attachMap()
         map:AddCanvasClickHandler(onMapClick, 1002)
         -- Redrawn at each zoom step rather than at the next tick, so the route never lags the map.
         if hooksecurefunc and map.OnCanvasScaleChanged then hooksecurefunc(map, "OnCanvasScaleChanged", drawMap) end
+        if ns.InitMapButtons then ns.InitMapButtons() end
         hooked = true
     end
 end
@@ -394,7 +455,7 @@ driver:SetScript("OnUpdate", function(_, dt)
     if walk and walk.visible and walk.offPath then offPathAge = offPathAge + dt else offPathAge = 0 end
     ns.UpdateMinimap(walk, manual ~= nil)
     if ns.UpdateArrow then
-        ns.UpdateArrow(db.arrow and not arrowHost and walk or nil, manual and L.MARKED or (current and current.title), dt)
+        ns.UpdateArrow(db.arrow and not arrowHost and walk or nil, manual and (manual.label or L.MARKED) or (current and current.title), dt)
     end
     planAge, travelAge, drawAge = planAge + dt, travelAge + dt, drawAge + dt
     if drawAge < 0.25 then return end
@@ -428,9 +489,13 @@ SLASH_EZPEX2 = "/eznav"
 local function command(input)
     if not db then return end
     local cmd = (input or ""):lower():match("^%s*(.-)%s*$")
+    local verb, rest = cmd:match("^(%S*)%s*(.-)$")
     -- French and English words work on every client.
     if cmd == "reprendre" or cmd == "resume" then ns.ResumeQuests()
     elseif cmd == "fleche" or cmd == "flèche" or cmd == "arrow" then ns.SetArrow(not db.arrow)
+    elseif verb == "munitions" or verb == "ammo" then ns.GoToAmmoVendor(rest)
+    elseif cmd == "classe" or cmd == "class" or cmd == "maitre" or cmd == "maître" or cmd == "trainer" then
+        ns.GoToClassTrainer()
     elseif cmd == "diag" then
         -- Keep the step shown on screen before recomputing: a stale plan only
         -- shows as a difference between the two.
@@ -460,7 +525,7 @@ local function guide()
     if not step then return end
     local state = {
         mode = manual and "manual" or "quest",
-        label = manual and L.MARKED or current.title,
+        label = manual and (manual.label or L.MARKED) or current.title,
         detail = routeError or travelText or (not manual and current.detail) or nil,
         nextTitle = manual and (current and current.title) or (following and following.title) or nil,
         searching = searching,
@@ -486,7 +551,7 @@ function ns.AnnounceGuide()
     local key = manual or (current and current.key) or nil
     if key ~= announcedStep then
         announcedStep, arrivedStep = key, nil
-        local label = key and (manual and L.MARKED or current.title) or nil
+        local label = key and (manual and (manual.label or L.MARKED) or current.title) or nil
         local mode = key and (manual and "manual" or "quest") or nil
         trigger("EZpex.StepChanged", label, mode)
     end
@@ -500,7 +565,7 @@ function ns.AnnounceGuide()
                 local _, _, remaining = ns.ArrowScan(path)
                 if remaining < limit then
                     arrivedStep = key
-                    trigger("EZpex.Arrived", manual and L.MARKED or current.title, manual and "manual" or "quest")
+                    trigger("EZpex.Arrived", manual and (manual.label or L.MARKED) or current.title, manual and "manual" or "quest")
                 end
             end
         end

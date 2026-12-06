@@ -21,7 +21,13 @@ local function loadNames()
         for id, name in pairs(names.quest) do local r = db.quests[id]; if r then r[1] = name end end
     end
     if names.npc then
-        for id, name in pairs(names.npc) do local r = db.entities[id]; if r then r[1] = name end end
+        local ammo, trainers = ns.AmmoDB or {}, ns.ClassTrainerDB or {}
+        for id, name in pairs(names.npc) do
+            local r = db.entities[id]
+            if r then r[1] = name end
+            r = ammo[id] or trainers[id]
+            if r then r[1] = name end
+        end
     end
     if names.object then
         for id, name in pairs(names.object) do local r = db.entities[-id]; if r then r[1] = name end end
@@ -782,4 +788,64 @@ function ns.JournalDiagnostics(player, gap)
             localTurnIn = s.localTurnIn, x = s.point and s.point.x, y = s.point and s.point.y}
     end
     return out
+end
+
+-- Service places (services-data.lua): the nearest one of the character's
+-- side on its continent, in a straight line. Rows: {name, side, ..., spots at
+-- index 4}; side "A", "H", "AH" or empty (neutral). accept(row) filters further.
+-- Returns a new point {map, x, y, uiMapID, name, npc} and its distance, or nil.
+local function nearestService(rows, player, side, accept)
+    if not (player and rows) then return end
+    loadNames()
+    local ctx = {entities = {}, liveBounds = {}}
+    local best, bestId, bestSq = nil, nil, huge
+    for id, row in pairs(rows) do
+        local faction = row[2]
+        if (faction == "" or faction == "AH" or not side or faction == side) and accept(row) then
+            local list = spots(row[4], ctx, row[1])
+            for i = 1, #list do
+                local p = list[i]
+                if p.map == player.map then
+                    local dx, dy = p.x - player.x, p.y - player.y
+                    local sq = dx * dx + dy * dy
+                    if sq < bestSq then best, bestId, bestSq = p, id, sq end
+                end
+            end
+        end
+    end
+    if not best then return end
+    -- The resolved spots are cached and shared: hand out a copy.
+    return {map = best.map, x = best.x, y = best.y, uiMapID = best.uiMapID, name = best.name, npc = bestId},
+        sqrt(bestSq)
+end
+
+-- /ezpex munitions. kinds: 1 arrows, 2 bullets, 3 either. side: "A" or "H"
+-- (nil: every side).
+local AMMO_ARROWS, AMMO_BULLETS = 1, 2
+local function sells(have, want)
+    return have % (2 * want) >= want
+end
+function ns.NearestAmmoVendor(player, kinds, side)
+    return nearestService(ns.AmmoDB, player, side, function(vendor)
+        return (sells(vendor[3], AMMO_ARROWS) and sells(kinds, AMMO_ARROWS))
+            or (sells(vendor[3], AMMO_BULLETS) and sells(kinds, AMMO_BULLETS))
+    end)
+end
+
+-- /ezpex classe. class: the client's class file ("MAGE"); level: the
+-- character's. A starting area's trainer teaches only up to a low level: past
+-- it, any other trainer of the class on the continent comes first. The point
+-- carries the trainer's height, so the walk reaches its floor in a city.
+function ns.NearestClassTrainer(player, class, side, level)
+    local rows = ns.ClassTrainerDB
+    if not (rows and class) then return end
+    local function teaches(trainer)
+        return (" " .. trainer[3] .. " "):find(" " .. class .. " ", 1, true) ~= nil
+    end
+    local point, distance = nearestService(rows, player, side, function(trainer)
+        return teaches(trainer) and not (level and trainer[6] and level > trainer[6])
+    end)
+    if not point then point, distance = nearestService(rows, player, side, teaches) end
+    if point then point.z = rows[point.npc][5] end
+    return point, distance
 end

@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import tempfile
 from xml.etree import ElementTree
+from services_data import build_services_data
 from journal_data import build_journal_data, build_lang_names
 from locales import TRANSLATED, localized_notes
 from media_data import build_media
@@ -96,7 +97,7 @@ def build(addons, stage):
                 shutil.copyfile(nav / notice, target / notice)
         else:
             entries += ["## SavedVariablesPerCharacter: EZpexCharacter", *localized_notes(),
-                        "## Version: 0.4.0"]
+                        "## Version: 0.4.1"]
             entries.append("terrain.lua")
         for source in scripts(toc):
             checksum = terrain_files.pop(source, None)
@@ -111,11 +112,14 @@ def build(addons, stage):
             entries.append("locale.lua")
             ids = build_journal_data(addons, target)
             entries.append("journal-data.lua")
+            # The vendors' and trainers' names come translated with the journal's.
+            ids["npc"] |= build_services_data(addons, target)
+            entries.append("services-data.lua")
             for code in TRANSLATED:
                 build_lang_names(addons, stage, code, ids, interface)
             entries.extend(build_travel(addons, target))
             build_media(target)
-            for name_local in ("navigation.lua", "journal.lua", "tracker.lua", "style.lua", "minimap.lua", "arrow.lua", "client.lua"):
+            for name_local in ("navigation.lua", "journal.lua", "tracker.lua", "style.lua", "minimap.lua", "arrow.lua", "mapbuttons.lua", "client.lua"):
                 shutil.copyfile(HERE / name_local, target / name_local)
                 entries.append(name_local)
         (target / (name + ".toc")).write_text("\n".join(entries) + "\n", encoding="utf-8")

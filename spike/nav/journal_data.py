@@ -42,6 +42,32 @@ def literal(value):
     return str(value)
 
 
+QUESTIE_LICENSE = (
+    "License: since 2026-10-21 Questie and QuestieDB carry a LICENSE.md "
+    "(https://github.com/Questie/Questie/blob/master/LICENSE.md, "
+    "https://github.com/Questie/QuestieDB/blob/master/LICENSE.md): the Questie team allows copying "
+    "under the GPLv3 terms, the Questie name and logo excepted, while historic contributions without "
+    "their authors' consent stay \"all rights reserved\" when in doubt. EZpex uses facts only (quest, NPC, "
+    "object and item facts, no code or text), under its GPL-3.0 licence, credited to the Questie team. "
+    "EZpex is not affiliated with Questie; these facts come out if the Questie team asks."
+)
+
+
+def questie_notice(text):
+    """Replace Polestar's outdated QuestieDB licence line with Questie's current terms."""
+    lines = text.splitlines(keepends=True)
+    head = next((i for i, line in enumerate(lines) if line.startswith("QuestieDB")), None)
+    if head is None:
+        return text
+    for i in range(head + 1, len(lines)):
+        if lines[i].startswith("License:"):
+            lines[i] = QUESTIE_LICENSE + "\n"
+            break
+        if not lines[i].strip():
+            break
+    return "".join(lines)
+
+
 def build_journal_data(addons, target):
     """Write journal-data.lua with English names; return the ids of each kind."""
     src = Path(addons) / "Polestar_QuestDB"
@@ -127,7 +153,8 @@ def build_journal_data(addons, target):
             for ident, value in sorted(table.items()):
                 output.write(f"[{ident}]={literal(value)},\n")
             output.write("}\n")
-    shutil.copyfile(src / "LICENSE-DATA.txt", target / "Journal-QuestDB-LICENSE.txt")
+    notice = (src / "LICENSE-DATA.txt").read_text(encoding="utf-8")
+    (target / "Journal-QuestDB-LICENSE.txt").write_text(questie_notice(notice), encoding="utf-8")
     return {
         "quest": set(quests),
         "npc": {i for i in entities if i > 0},

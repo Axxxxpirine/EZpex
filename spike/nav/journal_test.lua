@@ -7,6 +7,7 @@ assert(loadfile(pack .. "/Lang/Names-deDE.lua"))("EZpex", ns)
 assert(EZpexLangNames == nil, "another language's names must not stay")
 assert(loadfile(pack .. "/Lang/Names-frFR.lua"))("EZpex", ns)
 assert(loadfile(pack .. "/journal-data.lua"))("EZpex", ns)
+assert(loadfile(pack .. "/services-data.lua"))("EZpex", ns)
 assert(loadfile(arg[2] or "spike/nav/journal.lua"))("EZpex", ns)
 
 local db, rows, objects, ready, nextPoints = ns.JournalDB, {}, {}, {}, {}
@@ -243,4 +244,32 @@ rows = {{questID = 700099, isHidden = true}, quest(wolfQ)}
 route = ns.JournalPlan({map = 0, x = 0, y = 0}, 2)
 assert(#route > 0 and route[1].questID == wolfQ, "hidden watched quest hid active quests")
 C_QuestLog.GetQuestWatchType = nil
+
+-- /ezpex munitions: the nearest vendor of the side and the kind, on the continent.
+local vendor, yards = ns.NearestAmmoVendor(darkshire, 1, "A")
+assert(vendor and vendor.npc == 227 and vendor.uiMapID == 1431 and yards < 30, "Mabel Solaj sells arrows in Darkshire")
+assert(vendor.name == ns.AmmoDB[227][1] and vendor ~= ns.NearestAmmoVendor(darkshire, 1, "A"), "a new point each time")
+vendor = ns.NearestAmmoVendor(darkshire, 3, "H")
+assert(vendor and ns.AmmoDB[vendor.npc][2] ~= "A", "the Horde is sent to a Horde or neutral vendor")
+vendor = ns.NearestAmmoVendor({map = 1, x = 1630, y = -4420}, 1, "H")
+assert(vendor and vendor.map == 1 and ns.AmmoDB[vendor.npc][3] % 2 == 1, "an arrow vendor on Kalimdor")
+assert(ns.NearestAmmoVendor({map = 36, x = 0, y = 0}, 3, "A") == nil, "no vendor in an instance")
+-- /ezpex classe: one trainer per town and class, the starting area's skipped once outgrown.
+local goldshire, northshire = {map = 0, x = -9460, y = 62}, {map = 0, x = -8914, y = -133}
+local trainer = ns.NearestClassTrainer(northshire, "MAGE", "A", 4)
+assert(trainer and trainer.npc == 198 and trainer.z == 89.5, "Khelden Bremen at level 4, with his floor")
+trainer = ns.NearestClassTrainer(northshire, "MAGE", "A", 12)
+assert(trainer and trainer.npc ~= 198 and ns.ClassTrainerDB[trainer.npc][3] == "MAGE", "outgrown: another mage trainer")
+trainer = ns.NearestClassTrainer(goldshire, "MAGE", "A", 12)
+assert(trainer.npc == 328, "Zaldimar Wefhellt in Goldshire")
+trainer = ns.NearestClassTrainer(goldshire, "WARRIOR", "H", 30)
+assert(trainer and ns.ClassTrainerDB[trainer.npc][2] ~= "A", "a Horde warrior is sent to a Horde trainer")
+assert(ns.NearestClassTrainer(goldshire, "SHAMAN", "H", 30) == nil, "no Horde shaman trainer in the Eastern Kingdoms")
+assert(ns.NearestClassTrainer(goldshire, "MAGE", "A", 12).name == ns.ClassTrainerDB[328][1])
+for id, v in pairs(ns.ClassTrainerDB) do
+    assert(type(v[1]) == "string" and v[1] ~= "" and v[3]:match("^%u+$"), "trainer " .. id)
+end
+for id, v in pairs(ns.AmmoDB) do
+    assert(type(v[1]) == "string" and v[1] ~= "" and (v[3] == 1 or v[3] == 2 or v[3] == 3), "vendor " .. id)
+end
 print("Journal vérifié : seuil, livraisons, progression, cibles, coordonnées, précédences et ordre de la tournée.")

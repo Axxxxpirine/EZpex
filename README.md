@@ -28,8 +28,16 @@ EZpex suit automatiquement la langue du client de jeu. Il gère 10 langues : ang
 | `/ezpex` ou `/eznav` | Ouvre les réglages |
 | `/ezpex reprendre` | Abandonne le point GPS et reprend les quêtes |
 | `/ezpex flèche` | Affiche ou masque la flèche de direction |
+| `/ezpex munitions` | Guide vers le marchand de munitions le plus proche |
+| `/ezpex classe` (ou `maître`) | Guide vers le maître de classe le plus proche |
 
-Les mots anglais fonctionnent aussi, quelle que soit la langue du client : `resume`, `arrow`.
+Les mots anglais fonctionnent aussi, quelle que soit la langue du client : `resume`, `arrow`, `ammo`, `class`, `trainer`.
+
+`/ezpex munitions` cherche, sur le continent du personnage et à vol d'oiseau, le marchand de son camp (ou neutre) le plus proche qui vend les munitions de son arme à distance : des flèches pour un arc ou une arbalète, des balles pour un fusil, l'un ou l'autre sans arme à feu ni arc. On peut forcer le type : `/ezpex munitions flèches` ou `/ezpex munitions balles` (`arrows`, `bullets`). Une ligne du chat donne le nom du marchand, sa zone, ses coordonnées et la distance, et le marchand devient la destination GPS, comme après un Maj-clic : tracé, flèche, puis retour aux quêtes à l'arrivée ou avec `/ezpex reprendre`. La liste des marchands (131) vient du Codex de Polestar, sans les marchands rares, ceux d'une instance ou ceux qui attendent une quête.
+
+`/ezpex classe` fonctionne de la même façon pour le maître de la classe du personnage, de son camp, le plus proche sur son continent. Les maîtres des zones de départ n'enseignent que jusqu'au niveau 6 : au-delà, EZpex préfère un autre maître du continent. La destination porte la hauteur du maître, pour que le trajet atteigne le bon étage dans une capitale. La liste (141 maîtres, un par ville et par classe) vient de Polestar (`Core/ClassTrainers.lua`).
+
+Les deux recherches ont aussi leur bouton sur la carte du monde, dans le coin en haut à gauche, sous les boutons qui s'y trouvent déjà : un clic fait la même chose que la commande. Le bouton des munitions montre une flèche ou une balle selon l'arme, et n'apparaît que pour les chasseurs, guerriers et voleurs. Celui du maître de classe porte l'icône de la classe.
 
 ## API pour les autres addons
 
@@ -75,6 +83,8 @@ python3 spike/nav/package.py /chemin/vers/build
 python3 spike/nav/package.py /chemin/vers/build --addons "/chemin/vers/AddOns"
 ```
 
+L'installation de Polestar doit comprendre `Polestar_Nav` (et ses deux continents), `Polestar_QuestDB`, `Polestar_Codex` (marchands de munitions), `Polestar` (maîtres de classe) et les paquets de langue `Polestar_<langue>`, comme dans le zip publié de Polestar.
+
 Le dossier produit contient un seul addon, `EZpex`, avec le terrain des deux continents (`Nav/`) et les noms des 10 langues (`Lang/`). Copie-le dans `/Applications/World of Warcraft/_forever_/Interface/AddOns`. Il est autonome en jeu. Tout se charge à la connexion (environ 60 Mo de terrain), ce qui évite un petit gel au premier trajet calculé sur un continent.
 
 Les anciens dossiers ne servent plus : `EZpex_Nav_EK`, `EZpex_Nav_Kalimdor` et `EZpex_Lang_<langue>` (jusqu'à la 0.3.2), `EZpex_Guides` et `EZpex_Guides_<langue>` (jusqu'à la 0.2.0). Supprime-les s'ils existent encore.
@@ -98,6 +108,7 @@ lua spike/nav/api_test.lua
 lua spike/nav/minimap_button_test.lua
 lua spike/nav/tracker_drag_test.lua
 lua spike/nav/floor_test.lua
+lua spike/nav/mapbuttons_test.lua
 
 # Sur un assemblage complet, avec les vraies données
 lua spike/nav/installed_test.lua /chemin/vers/build

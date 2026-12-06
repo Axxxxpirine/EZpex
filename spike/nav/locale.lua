@@ -37,6 +37,10 @@ T.enUS = {
     PASSAGE_TO = "Follow the passage to %s", PASSAGE = "Follow the marked passage", CONTINUE = "Continue",
     NO_LINK = "No known connection to this destination.", IN_FLIGHT = "Flight in progress",
     CHECK_TRANSPORT = "Transport access to be checked.",
+    BUY_ARROWS = "Buy arrows from %s", BUY_BULLETS = "Buy bullets from %s", BUY_AMMO = "Buy ammunition from %s",
+    AMMO_NONE = "No known ammunition vendor on this continent.", STRAIGHT = "%s in a straight line",
+    TRAIN_WITH = "Class training with %s", TRAINER_NONE = "No known class trainer on this continent.",
+    MAP_AMMO = "Nearest ammunition vendor", MAP_TRAINER = "Nearest class trainer", MAP_CLICK = "Click to make it the destination",
 }
 
 T.frFR = {
@@ -72,6 +76,10 @@ T.frFR = {
     PASSAGE_TO = "Suivre le passage vers %s", PASSAGE = "Suivre le passage indiqué", CONTINUE = "Continuer",
     NO_LINK = "Aucune liaison connue vers cette destination.", IN_FLIGHT = "Vol en cours",
     CHECK_TRANSPORT = "Accès au transport à vérifier.",
+    BUY_ARROWS = "Acheter des flèches chez %s", BUY_BULLETS = "Acheter des balles chez %s", BUY_AMMO = "Acheter des munitions chez %s",
+    AMMO_NONE = "Aucun marchand de munitions connu sur ce continent.", STRAIGHT = "%s à vol d'oiseau",
+    TRAIN_WITH = "S'entraîner chez %s", TRAINER_NONE = "Aucun maître de classe connu sur ce continent.",
+    MAP_AMMO = "Marchand de munitions le plus proche", MAP_TRAINER = "Maître de classe le plus proche", MAP_CLICK = "Cliquer pour en faire la destination",
 }
 
 T.deDE = {
@@ -108,6 +116,10 @@ T.deDE = {
     PASSAGE_TO = "Folge dem Durchgang nach %s", PASSAGE = "Folge dem markierten Durchgang", CONTINUE = "Weiter",
     NO_LINK = "Keine bekannte Verbindung zu diesem Ziel.", IN_FLIGHT = "Flug läuft",
     CHECK_TRANSPORT = "Zugang zum Transportmittel prüfen.",
+    BUY_ARROWS = "Pfeile kaufen bei %s", BUY_BULLETS = "Kugeln kaufen bei %s", BUY_AMMO = "Munition kaufen bei %s",
+    AMMO_NONE = "Kein bekannter Munitionshändler auf diesem Kontinent.", STRAIGHT = "%s Luftlinie",
+    TRAIN_WITH = "Klassentraining bei %s", TRAINER_NONE = "Kein bekannter Klassenlehrer auf diesem Kontinent.",
+    MAP_AMMO = "Nächster Munitionshändler", MAP_TRAINER = "Nächster Klassenlehrer", MAP_CLICK = "Klicken, um ihn als Ziel festzulegen",
 }
 
 T.esES = {
@@ -143,6 +155,10 @@ T.esES = {
     PASSAGE_TO = "Sigue el paso hacia %s", PASSAGE = "Sigue el paso indicado", CONTINUE = "Continúa",
     NO_LINK = "No hay conexión conocida con este destino.", IN_FLIGHT = "Vuelo en curso",
     CHECK_TRANSPORT = "Comprueba el acceso al transporte.",
+    BUY_ARROWS = "Comprar flechas a %s", BUY_BULLETS = "Comprar balas a %s", BUY_AMMO = "Comprar munición a %s",
+    AMMO_NONE = "No hay ningún vendedor de munición conocido en este continente.", STRAIGHT = "%s en línea recta",
+    TRAIN_WITH = "Entrenar con %s", TRAINER_NONE = "No hay ningún instructor de clase conocido en este continente.",
+    MAP_AMMO = "Vendedor de munición más cercano", MAP_TRAINER = "Instructor de clase más cercano", MAP_CLICK = "Haz clic para fijarlo como destino",
 }
 
 -- Latin American Spanish: the Spanish table with a few regional wordings.
@@ -188,6 +204,10 @@ T.ptBR = {
     PASSAGE_TO = "Siga a passagem para %s", PASSAGE = "Siga a passagem indicada", CONTINUE = "Continue",
     NO_LINK = "Nenhuma ligação conhecida para este destino.", IN_FLIGHT = "Voo em andamento",
     CHECK_TRANSPORT = "Verifique o acesso ao transporte.",
+    BUY_ARROWS = "Comprar flechas de %s", BUY_BULLETS = "Comprar balas de %s", BUY_AMMO = "Comprar munição de %s",
+    AMMO_NONE = "Nenhum vendedor de munição conhecido neste continente.", STRAIGHT = "%s em linha reta",
+    TRAIN_WITH = "Treinar com %s", TRAINER_NONE = "Nenhum instrutor de classe conhecido neste continente.",
+    MAP_AMMO = "Vendedor de munição mais próximo", MAP_TRAINER = "Instrutor de classe mais próximo", MAP_CLICK = "Clique para torná-lo o destino",
 }
 
 T.ruRU = {
@@ -223,6 +243,10 @@ T.ruRU = {
     PASSAGE_TO = "Идти по проходу: %s", PASSAGE = "Идти по отмеченному проходу", CONTINUE = "Продолжить путь",
     NO_LINK = "Нет известного пути к этой цели.", IN_FLIGHT = "Идет полет",
     CHECK_TRANSPORT = "Проверьте доступ к транспорту.",
+    BUY_ARROWS = "Купить стрелы: %s", BUY_BULLETS = "Купить пули: %s", BUY_AMMO = "Купить боеприпасы: %s",
+    AMMO_NONE = "На этом континенте нет известных продавцов боеприпасов.", STRAIGHT = "%s по прямой",
+    TRAIN_WITH = "Обучение у наставника: %s", TRAINER_NONE = "На этом континенте нет известных наставников вашего класса.",
+    MAP_AMMO = "Ближайший продавец боеприпасов", MAP_TRAINER = "Ближайший наставник класса", MAP_CLICK = "Щелкните, чтобы сделать его пунктом назначения",
 }
 
 T.koKR = {
@@ -258,6 +282,10 @@ T.koKR = {
     PASSAGE_TO = "%s 방면 통로 따라가기", PASSAGE = "표시된 통로 따라가기", CONTINUE = "계속 이동",
     NO_LINK = "이 목적지로 가는 알려진 경로가 없습니다.", IN_FLIGHT = "비행 중",
     CHECK_TRANSPORT = "교통수단 이용 가능 여부를 확인하세요.",
+    BUY_ARROWS = "%s에게서 화살 구입", BUY_BULLETS = "%s에게서 탄환 구입", BUY_AMMO = "%s에게서 탄약 구입",
+    AMMO_NONE = "이 대륙에 알려진 탄약 상인이 없습니다.", STRAIGHT = "직선 거리 %s",
+    TRAIN_WITH = "%s에게서 직업 수련", TRAINER_NONE = "이 대륙에 알려진 직업 상급자가 없습니다.",
+    MAP_AMMO = "가장 가까운 탄약 상인", MAP_TRAINER = "가장 가까운 직업 상급자", MAP_CLICK = "클릭하여 목적지로 설정",
 }
 
 T.zhCN = {
@@ -293,6 +321,10 @@ T.zhCN = {
     PASSAGE_TO = "沿通道前往%s", PASSAGE = "沿标记的通道前进", CONTINUE = "继续前进",
     NO_LINK = "没有通往该目的地的已知路线。", IN_FLIGHT = "飞行中",
     CHECK_TRANSPORT = "请确认交通工具是否可用。",
+    BUY_ARROWS = "向%s购买箭", BUY_BULLETS = "向%s购买子弹", BUY_AMMO = "向%s购买弹药",
+    AMMO_NONE = "此大陆上没有已知的弹药商人。", STRAIGHT = "直线距离 %s",
+    TRAIN_WITH = "向%s学习职业技能", TRAINER_NONE = "此大陆上没有已知的职业训练师。",
+    MAP_AMMO = "最近的弹药商人", MAP_TRAINER = "最近的职业训练师", MAP_CLICK = "点击设为目的地",
 }
 
 T.zhTW = {
@@ -328,6 +360,10 @@ T.zhTW = {
     PASSAGE_TO = "沿通道前往%s", PASSAGE = "沿標記的通道前進", CONTINUE = "繼續前進",
     NO_LINK = "沒有通往該目的地的已知路線。", IN_FLIGHT = "飛行中",
     CHECK_TRANSPORT = "請確認交通工具是否可用。",
+    BUY_ARROWS = "向%s購買箭", BUY_BULLETS = "向%s購買子彈", BUY_AMMO = "向%s購買彈藥",
+    AMMO_NONE = "此大陸上沒有已知的彈藥商人。", STRAIGHT = "直線距離 %s",
+    TRAIN_WITH = "向%s學習職業技能", TRAINER_NONE = "此大陸上沒有已知的職業訓練師。",
+    MAP_AMMO = "最近的彈藥商人", MAP_TRAINER = "最近的職業訓練師", MAP_CLICK = "點擊設為目的地",
 }
 
 local locale = GetLocale and GetLocale() or "enUS"

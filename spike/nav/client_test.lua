@@ -62,6 +62,59 @@ assert(state.hud.mode==nil and state.hud.title=="Libérer la clairière")
 assert(calls[#calls].to==a)
 SlashCmdList.EZPEX("")
 assert(state.settings)
+
+-- /ezpex munitions: the vendor of the ranged weapon's ammunition becomes the GPS goal.
+local printed, vendorQuery, ranged = {}, nil, 2
+local realPrint = print
+print = function(text) printed[#printed + 1] = text end
+local shop = {map = 0, x = 300, y = 120}
+ns.NearestAmmoVendor = function(pos, kinds, side)
+    vendorQuery = {pos = pos, kinds = kinds, side = side}
+    if kinds == 1 then return nil end
+    return {map = shop.map, x = shop.x, y = shop.y, uiMapID = 1431, name = "Gavin", npc = 9}, 230.4
+end
+INVSLOT_RANGED = 18
+GetInventoryItemID = function(_, slot) assert(slot == 18) return ranged and 2508 end
+C_Item = {GetItemInfoInstant = function() return 2508, "Weapon", "Guns", "", 0, 2, ranged end}
+C_Map.GetMapInfo = function(id) return {name = id == 1431 and "Bois de la Pénombre"} end
+C_Map.GetMapPosFromWorldPos = function() return 1431, vector(0.734, 0.452) end
+ranged = 3
+SlashCmdList.EZPEX("munitions")
+assert(vendorQuery.kinds == 2 and vendorQuery.side == "A", "a gun asks for bullets on the player's side")
+assert(state.hud.mode == "GPS" and state.hud.title == "Acheter des balles chez Gavin")
+assert(calls[#calls].to.x == 300 and calls[#calls].to.y == 120)
+assert(printed[1]:find("Acheter des balles chez Gavin · Bois de la Pénombre 73.4, 45.2 · 230 m à vol d'oiseau", 1, true), printed[1])
+SlashCmdList.EZPEX("reprendre")
+assert(state.hud.mode == nil)
+ranged = 2
+SlashCmdList.EZPEX("ammo")
+assert(vendorQuery.kinds == 1 and state.hud.mode == nil, "a bow asks for arrows; none known keeps the quests")
+assert(printed[#printed]:find("Aucun marchand de munitions", 1, true))
+ranged = nil
+SlashCmdList.EZPEX("ammo")
+assert(vendorQuery.kinds == 3, "without a ranged weapon, either kind")
+SlashCmdList.EZPEX("munitions balles")
+assert(vendorQuery.kinds == 2 and state.hud.title == "Acheter des balles chez Gavin", "the word picks the kind")
+SlashCmdList.EZPEX("reprendre")
+
+-- /ezpex classe: the trainer of the character's class, side and level.
+local trainerQuery
+UnitClass = function() return "Mage", "MAGE", 8 end
+UnitLevel = function() return 14 end
+ns.NearestClassTrainer = function(pos, class, side, level)
+    trainerQuery = {class = class, side = side, level = level}
+    return {map = 0, x = 410, y = 90, z = 63.9, uiMapID = 1429, name = "Zaldimar", npc = 328}, 51
+end
+SlashCmdList.EZPEX("classe")
+assert(trainerQuery.class == "MAGE" and trainerQuery.side == "A" and trainerQuery.level == 14)
+assert(state.hud.mode == "GPS" and state.hud.title == "S'entraîner chez Zaldimar")
+assert(calls[#calls].to.x == 410 and calls[#calls].to.z == 63.9, "the trainer's floor goes to the walk")
+assert(printed[#printed - 1]:find("S'entraîner chez Zaldimar", 1, true))
+SlashCmdList.EZPEX("reprendre")
+ns.NearestClassTrainer = function() return nil end
+SlashCmdList.EZPEX("trainer")
+assert(state.hud.mode == nil and printed[#printed]:find("Aucun maître de classe", 1, true))
+print = realPrint
 local town={map=0,x=500,y=500}
 local delivery={key="ready",title="Rendre au village",point=town,localTurnIn=true}
 ns.HasNearbyTurnIn=function(pos,points)
