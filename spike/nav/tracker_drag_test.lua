@@ -5,7 +5,7 @@ local function session(db, width, height)
     local tracker, header
     local parent = {GetWidth=function() return width end, GetHeight=function() return height end}
     local minimap = {}
-    local methods = {}
+    local methods = setmetatable({}, {__index=function() return noop end})
     local function widget()
         return setmetatable({scripts={}}, {__index=methods})
     end
@@ -27,7 +27,7 @@ local function session(db, width, height)
     env.CreateFrame=function(kind, name, owner)
         local frame=widget()
         if kind=="Frame" and owner==parent then tracker=frame end
-        if kind=="Button" and not name and owner==tracker then header=frame end
+        if kind=="Button" and not name and owner==tracker and not header then header=frame end -- quest lines come after
         return frame
     end
     local ns = {Options=function() return db end}

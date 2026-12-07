@@ -30,7 +30,7 @@ ns.Path = {
 local a = {map=0,x=100,y=200}
 local b = {map=0,x=200,y=400}
 local function entry(name,point)
-    return {key=name,title=name,detail="Détail",point=point}
+    return {key=name,title=name,detail="Détail",quest="Détail",level=12,have=1,need=3,questID=5,kind="objective",point=point}
 end
 ns.JournalPlan = function(player, gap)
     plannerCalls=plannerCalls+1
@@ -42,6 +42,9 @@ ns.UpdateTracker = function(model) state.hud=model end
 ns.InitMinimapButton = function() end
 ns.UpdateMinimap = function() end
 ns.ToggleOptions = function() state.settings=true end
+ns.QuestTargets = function() return {[6]="kill"} end
+ns.SetQuestTargets = function(list) state.targets=list end
+ns.EnableNameplateIcons = function(db) state.mobIcons=db.mobIcons state.always=db.alwaysPlates end
 GetLocale = function() return "frFR" end
 assert(loadfile("spike/nav/locale.lua"))("EZpex",ns)
 assert(loadfile("spike/nav/navigation.lua"))("EZpex",ns)
@@ -50,6 +53,22 @@ scripts.OnEvent(nil,"PLAYER_ENTERING_WORLD")
 scripts.OnUpdate(nil,1)
 assert(state.hud and state.hud.title=="Libérer la clairière","no free-mode objective at login")
 assert(state.hud.nextTitle=="Retour au village" and calls[#calls].to==a)
+assert(state.hud.quest=="Détail" and state.hud.level==12 and state.hud.have==1 and state.hud.need==3
+    and state.hud.questID==5 and not state.hud.complete,"Questie-style quest line data")
+assert(state.mobIcons==true and EZpexCharacter.mobIcons==true,"quest icons on by default")
+assert(state.targets and state.targets[6]=="kill","quest targets sent to the nameplates")
+state.targets=nil
+ns.SetMobIcons(false)
+assert(state.mobIcons==false and EZpexCharacter.mobIcons==false)
+scripts.OnEvent(nil,"QUEST_LOG_UPDATE")
+scripts.OnUpdate(nil,1)
+assert(state.targets==nil,"no target lookup with the icons off")
+ns.SetMobIcons(true)
+assert(state.mobIcons==true and state.targets[6]=="kill")
+assert(state.always==true and EZpexCharacter.alwaysPlates==true,"always-show nameplates on by default")
+ns.SetAlwaysPlates(false)
+assert(state.always==false and EZpexCharacter.alwaysPlates==false)
+ns.SetAlwaysPlates(true)
 local count=#calls
 for i=1,3 do scripts.OnEvent(nil,"QUEST_LOG_UPDATE") end
 scripts.OnUpdate(nil,1)

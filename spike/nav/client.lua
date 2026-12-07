@@ -170,7 +170,8 @@ local function drawMap()
 end
 
 local nav, db, current, following, emptyMessage
-local readyPoints
+local readyPoints, questList
+local listAge = 0
 local walkTarget, activeKey, travelText, routeError, lastAttempt
 local dirty, planAge, travelAge, drawAge = true, 0, 0, 0
 local retry = false
@@ -201,10 +202,17 @@ local function updateTracker()
     local text = routeError or travelText or (not manual and current and current.detail)
     local nextTitle = not manual and following and following.title or nil
     if manual and current then nextTitle = current.title end
+    local step = not manual and current or nil
     ns.UpdateTracker({
+        quests = questList, focus = db and db.focusQuest, acceptOrder = db and db.acceptOrder,
+        currentQuest = step and step.questID,
         mode = manual and L.MODE_GPS or nil,
         title = manual and (manual.label or L.GO_MARKED) or (current and current.title) or emptyMessage or L.NO_QUEST_LOG,
-        detail = text, nextTitle = nextTitle, note = not manual and current and current.note or nil,
+        detail = text, nextTitle = nextTitle, note = step and step.note or nil,
+        -- Questie-style lines: the quest with its level, then the step under it.
+        quest = step and step.quest, level = step and step.level, questID = step and step.questID,
+        complete = step and step.kind == "turnin" or nil, have = step and step.have, need = step and step.need,
+        travel = routeError or travelText,
     })
 end
 
@@ -268,16 +276,55 @@ end
 
 -- For /ezpex diag: when the plan was last computed and the recent events.
 local plannedAt, recentEvents = nil, {}
+-- The tracker lists every quest of the log (journal.lua QuestLogList). A
+-- quest focused from the tracker leaves the log: the route takes them all again.
+local function refreshList(pos)
+    listAge = 0
+    questList = ns.QuestLogList and ns.QuestLogList(pos) or nil
+    -- Per-quest marks of quests no longer held go (never on an empty read).
+    if questList and #questList > 0 then
+        local held = {}
+        for i = 1, #questList do held[questList[i].id] = true end
+        for _, key in ipairs({"acceptOrder", "hiddenIcons", "collapsedQuests"}) do
+            if type(db[key]) == "table" then
+                for id in pairs(db[key]) do if not held[id] then db[key][id] = nil end end
+            end
+        end
+    end
+    if db.focusQuest and questList then
+        local held = false
+        for i = 1, #questList do if questList[i].id == db.focusQuest then held = true end end
+        if not held then db.focusQuest = nil end
+    end
+end
 local function refreshPlan(force, pos)
     if not db then return end
     dirty, planAge = false, 0
     plannedAt = read(GetTime)
     if pos == nil then pos = playerPosition() end
+    refreshList(pos)
     local steps, message
-    steps, message, readyPoints = ns.JournalPlan(pos, db.gap, db.gapBelow)
+    steps, message, readyPoints = ns.JournalPlan(pos, db.gap, db.gapBelow, db.focusQuest)
     current, following, emptyMessage = steps and steps[1], steps and steps[2], message
     refreshTravel(force, pos)
+    if db.mobIcons and ns.SetQuestTargets then ns.SetQuestTargets(ns.QuestTargets(db.hiddenIcons)) end
+    updateTracker()
     if ns.RefreshOptions then ns.RefreshOptions() end
+end
+
+-- Tracker menu: guide to one quest only, or to all again (id nil or the same).
+function ns.FocusQuest(id)
+    db.focusQuest = (id and id ~= db.focusQuest) and id or nil
+    refreshPlan(true)
+end
+function ns.RefreshQuestList()
+    if db then refreshPlan(false) end
+end
+-- Tracker menu: show or hide one quest's icons above the creatures.
+function ns.ToggleQuestIcons(id)
+    db.hiddenIcons = type(db.hiddenIcons) == "table" and db.hiddenIcons or {}
+    db.hiddenIcons[id] = not db.hiddenIcons[id] or nil
+    if db.mobIcons and ns.SetQuestTargets then ns.SetQuestTargets(ns.QuestTargets(db.hiddenIcons)) end
 end
 
 function ns.Options() return db end
@@ -306,6 +353,21 @@ function ns.SetHearth(enabled)
 end
 function ns.SetArrow(enabled)
     db.arrow = enabled
+    if ns.RefreshOptions then ns.RefreshOptions() end
+end
+-- Quest icons above the creatures to defeat or loot (nameplates.lua).
+function ns.SetMobIcons(enabled)
+    db.mobIcons = enabled
+    if ns.EnableNameplateIcons then
+        if enabled then ns.SetQuestTargets(ns.QuestTargets(db.hiddenIcons)) end
+        ns.EnableNameplateIcons(db)
+    end
+    if ns.RefreshOptions then ns.RefreshOptions() end
+end
+-- Nameplates on every enemy, not only the target, so every icon shows.
+function ns.SetAlwaysPlates(enabled)
+    db.alwaysPlates = enabled
+    if ns.EnableNameplateIcons then ns.EnableNameplateIcons(db) end
     if ns.RefreshOptions then ns.RefreshOptions() end
 end
 function ns.ChangeRouteTheme(delta)
@@ -443,11 +505,18 @@ driver:SetScript("OnEvent", function(_, event, ...)
         db.gapBelow = below and max(0, min(GAP_BELOW_MAX, math.floor(below))) or false
         db.hearth = db.hearth == true
         db.arrow = db.arrow == true
+        db.mobIcons = db.mobIcons ~= false
+        db.alwaysPlates = db.alwaysPlates ~= false
+        if type(db.plateShowAllBefore) ~= "string" then db.plateShowAllBefore = nil end
+        if ns.EnableNameplateIcons then ns.EnableNameplateIcons(db) end
         db.travel = type(db.travel) == "table" and db.travel or {}
         if ns.SetRouteTheme then db.theme = ns.SetRouteTheme(db.theme) end
         if not nav then
             nav = ns.NewNavigation(ns.Path, function() return cachedPos or playerPosition() end, onRoute, function()
                 return {profile = read(UnitFactionGroup, "player")}
+            end, function()
+                if floorFollower then floorFollower:forget() end
+                cachedPos = nil
             end)
         end
         ns.InitMinimapButton()
@@ -458,6 +527,22 @@ driver:SetScript("OnEvent", function(_, event, ...)
     recentEvents[13] = nil
     if ns.TravelEvent and (event == "HEARTHSTONE_BOUND" or event == "PLAYER_BIND_CHANGED" or event == "TAXIMAP_OPENED") then
         ns.TravelEvent(event, event == "HEARTHSTONE_BOUND" and playerPosition() or nil, db.travel, ...)
+    end
+    if event == "QUEST_ACCEPTED" then
+        -- Classic passes (log index, quest ID), newer clients the quest ID alone.
+        local a, b = ...
+        local id = type(b) == "number" and b or nil
+        if not id and type(a) == "number" then
+            id = read(C_QuestLog and C_QuestLog.GetLogIndexForQuestID, a) and a
+                or (read(C_QuestLog and C_QuestLog.GetInfo, a) or {}).questID
+        end
+        if type(id) == "number" then
+            db.acceptOrder = type(db.acceptOrder) == "table" and db.acceptOrder or {}
+            db.acceptOrder[id] = read(time) or 0
+            if ns.TrackerStyle and ns.TrackerStyle().autoTrack and C_QuestLog and C_QuestLog.AddQuestWatch then
+                pcall(C_QuestLog.AddQuestWatch, id)
+            end
+        end
     end
     if event == "PLAYER_ENTERING_WORLD" then refreshPlan(true)
     elseif event == "PLAYER_REGEN_ENABLED" and retry then
@@ -474,6 +559,11 @@ driver:SetScript("OnUpdate", function(_, dt)
         ns.UpdateArrow(db.arrow and not arrowHost and walk or nil, manual and (manual.label or L.MARKED) or (current and current.title), dt)
     end
     planAge, travelAge, drawAge = planAge + dt, travelAge + dt, drawAge + dt
+    listAge = listAge + dt
+    if listAge >= 5 and ns.TrackerUsesProximity and ns.TrackerUsesProximity() then
+        refreshList(playerPosition())
+        updateTracker()
+    end
     if drawAge < 0.25 then return end
     drawAge = 0
     if ns.AnnounceGuide then ns.AnnounceGuide() end
@@ -512,6 +602,8 @@ local function command(input)
     elseif verb == "munitions" or verb == "ammo" then ns.GoToAmmoVendor(rest)
     elseif cmd == "classe" or cmd == "class" or cmd == "maitre" or cmd == "maître" or cmd == "trainer" then
         ns.GoToClassTrainer()
+    elseif cmd == "suivi" or cmd == "tracker" then
+        if ns.ToggleTrackerOptions then ns.ToggleTrackerOptions() end
     elseif cmd == "diag" then
         -- Keep the step shown on screen before recomputing: a stale plan only
         -- shows as a difference between the two.

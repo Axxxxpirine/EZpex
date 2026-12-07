@@ -4,7 +4,8 @@ local _, namespace = ...
 
 local abs, floor, max, min, sqrt = math.abs, math.floor, math.max, math.min, math.sqrt
 
-local function newNavigation(engine, getPosition, onRoute, getWalkOptions)
+-- forgetFloor (optional): called when the followed floor proved wrong.
+local function newNavigation(engine, getPosition, onRoute, getWalkOptions, forgetFloor)
     local navigation = {}
     local quest, manual, pending
     local generation = 0
@@ -29,19 +30,32 @@ local function newNavigation(engine, getPosition, onRoute, getWalkOptions)
             return
         end
 
-        local completed = false
-        local function ready(points, costOrReason)
-            completed = true
-            if request == generation then
+        local options = getWalkOptions and getWalkOptions()
+        local retried = false
+        local function ask(start)
+            local completed = false
+            local function ready(points, costOrReason)
+                completed = true
+                if request ~= generation then return end
+                -- The client gives no height: the floor is followed, and can
+                -- settle on the terrain buried under a city where its data has
+                -- holes (Stormwind's canals). That ground joins the world only
+                -- far away, so the walk is "unreachable". As Polestar's walker,
+                -- ask again without the start's height, and drop that floor.
+                if not points and costOrReason == "unreachable" and start.z ~= nil and not retried then
+                    retried = true
+                    if forgetFloor then forgetFloor() end
+                    return ask({map = start.map, x = start.x, y = start.y, uiMapID = start.uiMapID})
+                end
                 pending = nil
                 onRoute(points, costOrReason, kind, target)
             end
+            local job = engine.Find(start.map, start, target, ready, options)
+            if not completed and request == generation then
+                pending = job
+            end
         end
-        local options = getWalkOptions and getWalkOptions()
-        local job = engine.Find(from.map, from, target, ready, options)
-        if not completed and request == generation then
-            pending = job
-        end
+        ask(from)
     end
 
     function navigation:setTargets(questLeg, manualLeg)
@@ -216,6 +230,11 @@ local function newFloorFollower(surfacesAt)
             end
         end
         if not z and candCount == 1 then z = candidates[1] end
+    end
+
+    -- The floor proved wrong (no walk from it): read it again from scratch.
+    function follower:forget()
+        z, held, lastX, loaded = nil, 0, nil, false
     end
 
     -- The followed height, or nil with the surfaces the player may stand on.

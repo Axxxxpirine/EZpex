@@ -102,8 +102,54 @@ def arrow(x, y):
     return (*DARK, 240) if edge <= 2.5 else None
 
 
+def part_distance(x, y, part):
+    # Distance to a polygon or a ("circle", cx, cy, r) part, 0 inside it.
+    if part[0] == "circle":
+        _, cx, cy, r = part
+        return max(0, hypot(x - cx, y - cy) - r)
+    if inside(x, y, part):
+        return 0
+    return min(segment_distance(x, y, *a, *b) for a, b in zip(part, part[1:] + part[:1]))
+
+
+def silhouette(parts, x, y, detail=None):
+    # White parts with a dark rim, tinted in game; detail(x, y) darkens inner lines.
+    d = min(part_distance(x, y, part) for part in parts)
+    if d == 0:
+        return (*DARK, 240) if detail and detail(x, y) else WHITE
+    return (*DARK, 235) if d <= 3.2 else None
+
+
+SWORD = (
+    ((0, -28), (5, -20), (5, 8), (-5, 8), (-5, -20)),  # blade
+    ((-14, 8), (14, 8), (14, 14), (-14, 14)),  # guard
+    ((-3, 14), (3, 14), (3, 24), (-3, 24)),  # grip
+    ("circle", 0, 27, 4.5),  # pommel
+)
+
+
+def sword(x, y):
+    # Quest creature to defeat: a sword leaning to the right, tip up.
+    c = s = 0.7071
+    u, v = x * c + y * s, -x * s + y * c
+    return silhouette(SWORD, u, v, lambda u, v: abs(u) <= 1 and -18 <= v <= 5)
+
+
+BAG = (
+    ("circle", 0, 10, 19),  # sack
+    ((-7, -14), (7, -14), (8, -6), (-8, -6)),  # neck
+    ((-14, -27), (14, -27), (6, -14), (-6, -14)),  # gathered top
+)
+
+
+def bag(x, y):
+    # Quest creature to loot: a tied sack.
+    return silhouette(BAG, x, y, lambda x, y: -15 <= y <= -11.5 and abs(x) <= 8)
+
+
 SHAPES = {"disc": disc, "ring": ring, "diamond": diamond, "echo": echo, "glow": glow,
-          "cross": cross, "chevron": chevron, "pin": pin, "arrow": arrow}
+          "cross": cross, "chevron": chevron, "pin": pin, "arrow": arrow,
+          "sword": sword, "bag": bag}
 
 
 def render(shape):

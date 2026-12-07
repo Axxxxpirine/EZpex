@@ -418,7 +418,7 @@ local function questActions(ctx, info, id)
     local batch = {remaining = 0}
     local function add(kind, key, label, choices)
         local step = {questID = id, kind = kind, key = ("q%d:%s"):format(id, key), batch = batch,
-            title = label, detail = title, choices = choices}
+            title = label, detail = title, quest = title, level = level, choices = choices}
         ctx.steps[#ctx.steps + 1] = step
         if kind == "objective" then batch.remaining = batch.remaining + 1 end
         return step
@@ -435,6 +435,7 @@ local function questActions(ctx, info, id)
             if not line then goal = goals[i] end
             if not line or not isSet(public(line.finished)) then
                 local step = add("objective", "o" .. i, lineTitle(line, goal), goalPoints(goal, ctx))
+                if line then step.have, step.need = public(line.numFulfilled), public(line.numRequired) end
                 if not first then first = step end
             end
         end
@@ -679,7 +680,9 @@ end
 -- every held quest counts as before.
 -- gap: levels allowed above the character (default 2); below: levels allowed
 -- under it, or nil for no lower limit. A quest ready to hand in always counts.
-function ns.JournalPlan(player, gap, below)
+-- focus: a quest ID chosen in the tracker ("Guide to this quest"); while it is
+-- in the log, only that quest counts.
+function ns.JournalPlan(player, gap, below, focus)
     loadNames()
     local api = C_QuestLog
     if not (api and api.GetNumQuestLogEntries and api.GetInfo) then
@@ -706,9 +709,10 @@ function ns.JournalPlan(player, gap, below)
         end
     end
     local deferred = 0
+    local focused = focus and seen[focus]
     for i = 1, nEntries do
         local entry = entries[i]
-        if not anyWatched or entry.watched then
+        if (focused and entry.id == focus) or (not focused and (not anyWatched or entry.watched)) then
             if not questActions(ctx, entry.info, entry.id) then deferred = deferred + 1 end
         end
     end
@@ -853,4 +857,110 @@ function ns.NearestClassTrainer(player, class, side, level)
     if not point then point, distance = nearestService(rows, player, side, teaches) end
     if point then point.z = rows[point.npc][5] end
     return point, distance
+end
+
+-- Nameplate icons: the creatures the held quests still need, by NPC ID.
+-- "kill" for a creature to defeat, "loot" for one that drops (or carries) a
+-- quest item still missing; a creature to defeat keeps its sword even if it
+-- also drops an item. Every held quest counts, tracked or not, whatever its
+-- level, but only its unfinished lines.
+function ns.QuestTargets(hidden)
+    loadNames()
+    hidden = type(hidden) == "table" and hidden or {}
+    local api = C_QuestLog
+    local targets = {}
+    if not (api and api.GetNumQuestLogEntries and api.GetInfo) then return targets end
+    for i = 1, read(api.GetNumQuestLogEntries) or 0 do
+        local info = read(api.GetInfo, i)
+        local id = info and public(info.questID)
+        local record = type(id) == "number" and db.quests[id]
+        if record and not hidden[id] and not isSet(public(info.isHeader)) and not isSet(public(info.isComplete))
+            and not isSet(read(api.IsFailed, id)) then
+            local goals = record[4] or {}
+            local lines = read(api.GetQuestObjectives, id) or {}
+            local matched = #lines > 0 and matchGoals(lines, goals) or goals
+            for j = 1, #lines > 0 and #lines or #goals do
+                local line, goal = lines[j], matched[j]
+                if goal and goal[2] and not (line and isSet(public(line.finished))) then
+                    if goal[1] == 1 then
+                        targets[goal[2]] = "kill"
+                    elseif goal[1] == 2 then
+                        local item = db.items[goal[2]]
+                        local sources = item and item[2] or {}
+                        for k = 1, #sources do
+                            local npc = sources[k]
+                            if npc > 0 and not targets[npc] then targets[npc] = "loot" end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return targets
+end
+
+-- The tracker's quest list, in log order: every held quest with its zone (the
+-- log's header), level, state, live objective lines, the distance to its
+-- nearest open stop (objective, or hand-in once ready), that stop's map
+-- (mapID) and its hand-in title.
+function ns.QuestLogList(player)
+    loadNames()
+    local api = C_QuestLog
+    local list = {}
+    if not (api and api.GetNumQuestLogEntries and api.GetInfo) then return list end
+    local ctx = {steps = {}, entities = {}, liveBounds = {}, mapQuests = {}, maxLevel = huge, minLevel = -huge}
+    local zone
+    for i = 1, read(api.GetNumQuestLogEntries) or 0 do
+        local info = read(api.GetInfo, i)
+        if info and isSet(public(info.isHeader)) then
+            zone = public(info.title)
+        elseif info then
+            local id = public(info.questID)
+            if type(id) == "number" and id > 0 and not isSet(public(info.isHidden)) then
+                local record = db.quests[id]
+                local level = read(api.GetQuestDifficultyLevel, id)
+                if not level or level <= 0 then level = public(info.level) end
+                if not level or level <= 0 then level = record and record[2] end
+                local q = {id = id, index = i, zone = zone, level = level, watched = isWatched(api, id, i) and true or false,
+                    title = public(info.title) or read(api.GetTitleForQuestID, id) or (record and record[1]) or L.QUEST_N:format(id),
+                    failed = isSet(read(api.IsFailed, id)), objectives = {}}
+                local done, total = 0, 0
+                for _, line in ipairs(read(api.GetQuestObjectives, id) or {}) do
+                    local have, need = public(line.numFulfilled), public(line.numRequired)
+                    local finished = isSet(public(line.finished))
+                    q.objectives[#q.objectives + 1] = {text = public(line.text) or "", have = have, need = need, finished = finished}
+                    total = total + 1
+                    if finished then done = done + 1
+                    elseif type(have) == "number" and type(need) == "number" and need > 0 then done = done + min(1, have / need) end
+                end
+                local first = #ctx.steps + 1
+                questActions(ctx, info, id)
+                local closest
+                for k = first, #ctx.steps do
+                    local step = ctx.steps[k]
+                    if step.kind == "turnin" then
+                        q.complete, q.handIn = step.readyToTurnIn and true or false, step.title
+                    end
+                end
+                for k = first, #ctx.steps do
+                    local step = ctx.steps[k]
+                    if (step.kind == "turnin") == (q.complete == true) then
+                        for _, p in ipairs(step.choices or {}) do
+                            q.mapID = q.mapID or p.uiMapID
+                            if player and p.map == player.map then
+                                local dx, dy = p.x - player.x, p.y - player.y
+                                local d = sqrt(dx * dx + dy * dy)
+                                if not closest or d < closest then closest, q.mapID = d, p.uiMapID or q.mapID end
+                            end
+                        end
+                    end
+                end
+                q.complete = q.complete or false
+                q.distance = closest
+                q.progress = q.complete and 1 or (total > 0 and done / total or 0)
+                list[#list + 1] = q
+            end
+        end
+    end
+    return list
 end

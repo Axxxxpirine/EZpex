@@ -33,7 +33,7 @@ local function scan(code, path)
 end
 
 -- Modules: no displayed text of their own any more, only shared punctuation.
-for _, name in ipairs({"arrow", "client", "journal", "mapbuttons", "minimap", "navigation", "style", "tracker", "travel"}) do
+for _, name in ipairs({"arrow", "client", "journal", "mapbuttons", "minimap", "nameplates", "navigation", "style", "tracker", "trackermenu", "trackeroptions", "travel"}) do
     scan("enUS", "spike/nav/" .. name .. ".lua")
 end
 -- Interface texts, each language against its own client's fonts.

@@ -97,7 +97,7 @@ def build(addons, stage):
                 shutil.copyfile(nav / notice, target / notice)
         else:
             entries += ["## SavedVariablesPerCharacter: EZpexCharacter", *localized_notes(),
-                        "## Version: 0.4.2"]
+                        "## Version: 0.4.3"]
             entries.append("terrain.lua")
         for source in scripts(toc):
             checksum = terrain_files.pop(source, None)
@@ -119,7 +119,7 @@ def build(addons, stage):
                 build_lang_names(addons, stage, code, ids, interface)
             entries.extend(build_travel(addons, target))
             build_media(target)
-            for name_local in ("navigation.lua", "journal.lua", "tracker.lua", "style.lua", "minimap.lua", "arrow.lua", "mapbuttons.lua", "client.lua"):
+            for name_local in ("navigation.lua", "journal.lua", "tracker.lua", "trackeroptions.lua", "trackermenu.lua", "style.lua", "minimap.lua", "arrow.lua", "mapbuttons.lua", "nameplates.lua", "client.lua"):
                 shutil.copyfile(HERE / name_local, target / name_local)
                 entries.append(name_local)
         (target / (name + ".toc")).write_text("\n".join(entries) + "\n", encoding="utf-8")

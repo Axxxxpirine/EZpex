@@ -107,6 +107,26 @@ corridor.z = z
 local points, cost = find(corridor, milton)
 assert(points and #points > 4 and cost > 1.5 * 70,
     ("still a straight line through the keep: %s points, %s yd"):format(points and #points, tostring(cost)))
+-- Stormwind, 07.12.2026: by the canal between the Trade District and the
+-- Mage Quarter, the data has holes where only the buried ground (z 60) is
+-- left. Over them the followed floor drops to it, and a walk from that ground
+-- to the Wizard's Sanctum is unreachable. Asked again without the height, it
+-- leaves from the street, and the floor is read again.
+local bridge = {map = 0, x = -8895, y = 749, z = 60}
+local sanctum = {map = 0, x = -8989.7, y = 861.8}
+assert(not find(bridge, sanctum), "the buried start no longer fails: the test lost its case")
+local forgotten, routed, why = false, nil, nil
+local walker = ns.NewNavigation(P, function() return bridge end, function(points, reason) routed, why = points, reason end,
+    function() return {profile = "Alliance"} end, function() forgotten = true end)
+walker:setManual(sanctum)
+flush()
+assert(routed and #routed > 3 and forgotten, "no walk to the Wizard's Sanctum from the buried floor: " .. tostring(why))
+local stuck = ns.NewFloorFollower(function(_, _, _, out, areas) out[1], areas[1], out[-1] = 60, 0, 0 return 1 end)
+stuck:update(0, 0, 0)
+assert(stuck:height() == 60)
+stuck:forget()
+stuck:update(0, 0, 0)
+assert(stuck:height() == 60, "forget reads the cell again, even without moving")
 rt.CloseRuntime()
 print(("Étage suivi : rue, escalier, trou, téléportation ; Hurlevent, couloir du Donjon %.0f yd -> Milton en %d points, %.0f yd")
     :format(70, #points, cost))

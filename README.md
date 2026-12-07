@@ -10,7 +10,9 @@ EZpex affiche l'objectif en cours sous la minicarte et calcule le **chemin prati
 - **GPS manuel** : un Maj-clic sur la carte pose une destination, qui passe avant les quêtes. Le bouton « Reprendre les quêtes » ramène au plan normal.
 - **Tracé du trajet** sur la carte et la minicarte, avec six styles au choix : Liseré, Fil d'Ariane, Néon, Carte au trésor, Flèches et Fondu. Chaque style a sa propre marque de destination, dorée pour une quête et turquoise pour un point GPS.
 - **Flèche de direction** (optionnelle) : elle indique la direction à prendre en suivant le chemin et affiche la distance à pied jusqu'à l'arrivée. On la déplace en la glissant, et un clic droit la masque.
+- **Icônes de quête sur les mobs** : une épée rouge au-dessus des créatures à tuer pour une quête, un sac doré au-dessus de celles qui lâchent un objet de quête encore manquant. Toutes les quêtes du journal comptent, suivies ou non, mais seulement leurs objectifs pas encore terminés : l'icône disparaît quand l'objectif est rempli. Les icônes s'accrochent aux barres de nom des ennemis (réglage « Icônes de quête sur les mobs », coché au départ). Sans le réglage du jeu « Toujours afficher les barres de nom », seule la cible et les mobs en combat ont une barre, donc une icône : la sous-option « Toujours afficher les barres de nom » d'EZpex (cochée au départ) active ce réglage et les barres des ennemis à la connexion et quand on la coche, et rend l'ancienne valeur quand on la décoche. La touche des barres de nom (V par défaut) les masque jusqu'à la prochaine connexion.
 - **Pierre de foyer** : un réglage permet de l'inclure ou non dans le calcul des trajets.
+- **Suivi façon Questie** : toutes les quêtes suivies (toutes celles du journal si aucune ne l'est), rangées par zone sous des en-têtes gris repliables d'un clic, chacune avec son niveau entre crochets, colorée selon la difficulté, « (Terminée) » ou « (Échouée) », puis ses objectifs en retrait, colorés selon la progression. L'étape d'EZpex (avec l'épingle dorée, aussi posée sur la quête en cours) reste en tête. Au-delà de la hauteur maximale (50 % de l'écran au départ), la molette fait défiler la liste. Clics sur une quête, comme dans Questie : clic gauche pour le journal de quêtes, Maj + clic gauche pour la partager, Ctrl + clic gauche pour guider EZpex vers cette quête seulement (à la place de TomTom), « ne plus suivre » désactivé au départ ; chaque raccourci se change. Le clic droit ouvre le menu de Questie : objectifs, partager, guider vers cette quête seulement ou de nouveau vers toutes, afficher sur la carte, masquer ou afficher ses icônes sur les mobs, réduire, journal de quêtes, lien dans le chat, ne plus suivre, abandonner, lien Wowhead, verrouiller, annuler. La fenêtre « Apparence du suivi » des réglages (ou `/ezpex suivi`) reprend les options du suivi de Questie, avec ses valeurs par défaut : afficher le suivi, suivi automatique des quêtes acceptées, étape d'EZpex en tête, niveau, quêtes de la zone actuelle seulement, quêtes terminées affichées ou réduites, objectifs accomplis et ligne de remise masqués, couleur des objectifs, tri des zones (alphabétique, les plus proches, sans zones) et des quêtes (niveau, avancement, dernières acceptées, les plus proches), avec inversion, raccourcis de clic, en-tête (en haut ou en bas), affichage sans quête, verrouillage, sens d'agrandissement, largeur, hauteur, espacement, fond, bordure, fond au survol, fondu, réduire ou masquer en combat et en instance, police et taille du titre, des zones, des quêtes et des objectifs, contour. Un clic droit sur le titre réduit ou déplie le suivi.
 - Le suivi a un fond transparent et se déplace en glissant son titre. Une bulle sur la minicarte ouvre les réglages. Tous les réglages sont mémorisés par personnage.
 
 ## Langues
@@ -27,6 +29,7 @@ EZpex suit automatiquement la langue du client de jeu. Il gère 10 langues : ang
 | --- | --- |
 | `/ezpex` ou `/eznav` | Ouvre les réglages |
 | `/ezpex reprendre` | Abandonne le point GPS et reprend les quêtes |
+| `/ezpex suivi` | Ouvre l'apparence du suivi |
 | `/ezpex flèche` | Affiche ou masque la flèche de direction |
 | `/ezpex munitions` | Guide vers le marchand de munitions le plus proche |
 | `/ezpex classe` (ou `maître`) | Guide vers le maître de classe le plus proche |
@@ -107,8 +110,11 @@ lua spike/nav/client_test.lua
 lua spike/nav/api_test.lua
 lua spike/nav/minimap_button_test.lua
 lua spike/nav/tracker_drag_test.lua
+lua spike/nav/tracker_style_test.lua
+lua spike/nav/trackermenu_test.lua
 lua spike/nav/floor_test.lua
 lua spike/nav/mapbuttons_test.lua
+lua spike/nav/nameplates_test.lua
 
 # Sur un assemblage complet, avec les vraies données
 lua spike/nav/installed_test.lua /chemin/vers/build
@@ -130,7 +136,9 @@ lua spike/nav/glyph_test.lua /chemin/vers/build
 | `spike/nav/navigation.lua` | Recherche de chemin et suivi de la progression sur le trajet |
 | `spike/nav/journal.lua` | Plan de quêtes à partir du journal |
 | `spike/nav/travel.lua` | Trajets entre zones : pierre de foyer, vols, bateaux |
-| `spike/nav/tracker.lua` | Suivi à l'écran, fenêtre de réglages, bulle de la minicarte |
+| `spike/nav/tracker.lua` | Suivi à l'écran (liste façon Questie), fenêtre de réglages, bulle de la minicarte |
+| `spike/nav/trackeroptions.lua` | Fenêtre des options du suivi |
+| `spike/nav/trackermenu.lua` | Menu clic droit d'une quête et raccourcis de clic |
 | `spike/nav/minimap.lua` | Tracé sur la minicarte |
 | `spike/nav/style.lua` | Les six styles de tracé et les marques de destination |
 | `spike/nav/arrow.lua` | Flèche de direction et distance restante |

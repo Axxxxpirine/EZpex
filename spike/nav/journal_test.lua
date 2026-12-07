@@ -52,6 +52,7 @@ print(("66, personnage 22, quête 28, seuil +2 : %s (%.1f, %.1f)"):format(route[
 ready[66] = false
 route = ns.JournalPlan(darkshire, 6)
 assert(#route == 1 and route[1].kind == "objective" and route[1].point.uiMapID == 1431)
+assert(route[1].level == 28 and route[1].quest == "La légende de Stalvan", "the tracker gets the quest and its level")
 -- The lower gap is separate: at level 40, a level 28 quest is 12 levels under.
 level = 40
 assert(#ns.JournalPlan(darkshire, 2) == 1, "no lower limit by default")
@@ -283,4 +284,46 @@ end
 for id, v in pairs(ns.AmmoDB) do
     assert(type(v[1]) == "string" and v[1] ~= "" and (v[3] == 1 or v[3] == 2 or v[3] == 3), "vendor " .. id)
 end
+-- Nameplate icons: creatures to defeat and creatures that drop a missing item.
+level = 10
+rows = {{questID = 7}, {questID = 33}, {questID = 83, isComplete = true}}
+objects[7] = {{type = "monster", text = "Vermine kobold : 3/10", numFulfilled = 3, numRequired = 10, finished = false}}
+objects[33] = {{type = "item", text = "Viande de loup coriace : 2/8", numFulfilled = 2, numRequired = 8, finished = false}}
+local kobolds
+for _, step in ipairs(ns.JournalPlan(darkshire, 2)) do if step.questID == 7 and step.kind == "objective" then kobolds = step end end
+assert(kobolds and kobolds.have == 3 and kobolds.need == 10 and kobolds.level, "objective progress for the tracker colours")
+local targets = ns.QuestTargets()
+assert(targets[6] == "kill", "Kobold Vermin to defeat")
+for _, wolf in ipairs({299, 69, 704, 705}) do assert(targets[wolf] == "loot", "wolf " .. wolf .. " drops the meat") end
+for npc, kind in pairs(targets) do
+    assert(kind == "kill" or kind == "loot")
+    assert(npc ~= 6 or kind == "kill")
+end
+local linenSources = 0
+for _, npc in ipairs(db.items[1019][2]) do if npc > 0 and targets[npc] then linenSources = linenSources + 1 end end
+assert(linenSources == 0, "a quest ready to hand in shows no icon")
+objects[33][1].finished, objects[33][1].numFulfilled = true, 8
+targets = ns.QuestTargets()
+assert(targets[6] == "kill" and targets[299] == nil, "a finished line drops its icons")
+objects[7], objects[33] = nil, nil
+targets = ns.QuestTargets()
+assert(targets[6] == "kill" and targets[299] == "loot", "no lines yet: every goal of the record counts")
+targets = ns.QuestTargets({[7] = true})
+assert(targets[6] == nil and targets[299] == "loot", "icons hidden for one quest from the tracker menu")
+-- The tracker's list: every quest under its log header, with progress, state and the map of its next stop.
+rows = {{isHeader = true, title = "Elwynn"}, {questID = 7}, {questID = 33}, {isHeader = true, title = "Westfall"},
+    {questID = 83, isComplete = true}}
+objects[7] = {{type = "monster", text = "Vermine kobold : 3/10", numFulfilled = 3, numRequired = 10, finished = false}}
+objects[33] = {{type = "item", text = "Viande de loup coriace : 8/8", numFulfilled = 8, numRequired = 8, finished = true}}
+local list = ns.QuestLogList(goldshire)
+local byId = {}
+for _, q in ipairs(list) do byId[q.id] = q end
+assert(#list == 3 and list[1].id == 7 and list[1].zone == "Elwynn" and byId[83].zone == "Westfall", "log order and headers")
+assert(byId[7].title ~= "" and byId[7].level and byId[7].objectives[1].have == 3 and math.abs(byId[7].progress - .3) < .01, "kobolds")
+assert(not byId[7].complete and byId[7].mapID and byId[7].distance, "open quest: map and distance of its nearest objective")
+assert(byId[33].progress == 1, "every line done")
+assert(byId[83].complete and byId[83].handIn and byId[83].progress == 1, "ready: complete, with its hand-in line")
+objects[7], objects[33] = nil, nil
+rows = {}
+level = 22
 print("Journal vérifié : seuil, livraisons, progression, cibles, coordonnées, précédences et ordre de la tournée.")
