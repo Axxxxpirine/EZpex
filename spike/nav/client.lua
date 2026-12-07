@@ -639,6 +639,9 @@ local function guide()
         searching = searching,
         offPath = false, arrived = false,
     }
+    -- Final destination of the step, so a reader can also point straight at it.
+    local dest = manual or current.point
+    if dest then state.destMap, state.destX, state.destY = dest.map, dest.x, dest.y end
     local path = walk and walk.visible and walk.head and walk.head.x and walk or nil
     if path and ns.ArrowScan then
         local head = path.head
@@ -684,8 +687,10 @@ EZpexAPI = {
     version = 1,
     -- Guide(): nil without a destination, otherwise a new table:
     -- mode ("quest" or "manual"), label, detail, nextTitle, searching, offPath, arrived,
+    -- destMap, destX, destY (the step's final destination, also during a flight
+    -- or a boat; nil when the step has no position),
     -- and while a walking route exists: map, headX, headY, remaining, aimX, aimY
-    -- (aim point a few yards further along the route; nil at its very end).
+    -- (aim point 40 yards further along the route; nil at its very end).
     -- Works whether or not EZpex shows its own arrow.
     Guide = function()
         local ok, state = pcall(guide)

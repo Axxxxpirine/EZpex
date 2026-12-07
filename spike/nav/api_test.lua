@@ -58,7 +58,8 @@ assert(g and g.mode == "quest" and g.label == "Libérer la clairière" and g.det
 assert(g.map == 0 and g.headX == 0 and g.headY == 0 and not g.offPath and not g.arrived)
 local length = math.sqrt(100^2 + 200^2)
 assert(near(g.remaining, length), "remaining walking distance")
-assert(near(g.aimX, 10 * 100 / length) and near(g.aimY, 10 * 200 / length), "aim 10 yards along the route")
+assert(near(g.aimX, 40 * 100 / length) and near(g.aimY, 40 * 200 / length), "aim 40 yards along the route")
+assert(g.destMap == 0 and g.destX == 100 and g.destY == 200, "final destination of the quest step")
 assert(arrowWalk == nil, "EZpex arrow is off by default, the API still answers")
 local step = last("EZpex.StepChanged")
 assert(step and step[1] == "Libérer la clairière" and step[2] == "quest")
@@ -86,6 +87,16 @@ scripts.OnUpdate(nil, 1)
 g = EZpexAPI.Guide()
 assert(g.detail == "Prendre le vol" and g.remaining < 4 and not g.arrived and not last("EZpex.Arrived"),
     "travel leg is not an arrival")
+assert(g.destMap == 0 and g.destX == 100 and g.destY == 200, "destination kept during a travel leg")
+-- On a boat there is no walk at all: the destination is still given.
+local travelLeg = ns.TravelLeg
+ns.TravelLeg = function() return nil, "En bateau" end
+scripts.OnEvent(nil, "QUEST_LOG_UPDATE")
+scripts.OnUpdate(nil, 1)
+g = EZpexAPI.Guide()
+assert(g.detail == "En bateau" and g.aimX == nil and g.destX == 100 and g.destY == 200,
+    "destination without a walking route")
+ns.TravelLeg = travelLeg
 travel = nil
 scripts.OnEvent(nil, "QUEST_LOG_UPDATE")
 scripts.OnUpdate(nil, 1)
@@ -106,6 +117,7 @@ assert(handlers.click(WorldMapFrame, "LeftButton"))
 scripts.OnUpdate(nil, 1)
 g = EZpexAPI.Guide()
 assert(g.mode == "manual" and g.label == ns.L.MARKED and g.nextTitle == "Libérer la clairière")
+assert(g.destMap == 0 and near(g.destX, .5) and near(g.destY, .8), "final destination of the marked point")
 step = last("EZpex.StepChanged")
 assert(step[2] == "manual")
 print("OK: EZpexAPI version, guidance, aim point, arrow host, travel leg, arrival and step events")

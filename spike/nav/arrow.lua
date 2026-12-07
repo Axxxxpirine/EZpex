@@ -5,7 +5,11 @@ local MEDIA = "Interface\\AddOns\\EZpex\\media\\"
 local atan2 = math.atan2 or math.atan -- WoW runs Lua 5.1; tests may run 5.4
 local abs, exp, floor, max, min, pi, sqrt = math.abs, math.exp, math.floor, math.max, math.min, math.pi, math.sqrt
 local TWO_PI = 2 * pi
-local LOOKAHEAD, ARRIVED = 10, 4      -- yards
+-- The aim point lies LOOKAHEAD yards along the route. 10 yards made the arrow
+-- point sideways when a few yards off the line (90° at 12 yards beside it);
+-- 40 gives 23° there, at the cost of cutting bends a little more.
+local LOOKAHEAD, ARRIVED = 40, 4      -- yards
+local BEHIND_SKIP = 15                -- yards, see scan
 local AHEAD, BEHIND = {.36, .93, 1}, {1, .62, .25}
 
 local frame, arrow, distance, caption
@@ -23,13 +27,38 @@ local function public(value)
     return value
 end
 
--- The arrow aims at a point a few yards further along the walkable route,
+-- The arrow aims at a point further along the walkable route,
 -- so it follows bends instead of pointing straight through a cliff.
 local function scan(walk)
     local head, points = walk.head, walk.points
     local px, py, map = head.x, head.y, head.map
     local total, ax, ay = 0, nil, nil
-    local join = walk.join
+    local join, first, extra = walk.join, walk.nextIndex, 0
+    -- A fresh route can start with a node a few yards behind the player, the
+    -- node after it lying ahead: aiming back at it sends the arrow sideways.
+    -- Aim past it (skipping the join too) while it is close, on the other side
+    -- of the player from the next node, and the player has not walked towards
+    -- it yet. That last test keeps bends and hairpins further along the route,
+    -- which the player approaches on the road, out of it. The remaining
+    -- distance still follows the route, so a short cut never fakes an arrival.
+    local a, b, prev = points[first], points[first + 1], points[first - 1]
+    if a and b and prev and a.map == map and b.map == map and prev.map == map then
+        local adx, ady, bdx, bdy = a.x - px, a.y - py, b.x - px, b.y - py
+        local sx, sy = a.x - prev.x, a.y - prev.y
+        local length = sqrt(sx * sx + sy * sy)
+        local walked = length > 0 and ((px - prev.x) * sx + (py - prev.y) * sy) / length or 0
+        if walked < 1 and adx * adx + ady * ady < BEHIND_SKIP * BEHIND_SKIP and adx * bdx + ady * bdy < 0 then
+            local abx, aby = b.x - a.x, b.y - a.y
+            local via = sqrt(adx * adx + ady * ady)
+            if join and join.map == map then
+                local jx, jy = join.x - px, join.y - py
+                local ox, oy = a.x - join.x, a.y - join.y
+                via = sqrt(jx * jx + jy * jy) + sqrt(ox * ox + oy * oy)
+            end
+            extra = via + sqrt(abx * abx + aby * aby) - sqrt(bdx * bdx + bdy * bdy)
+            join, first = nil, first + 1
+        end
+    end
     if join and join.map == map then
         local dx, dy = join.x - px, join.y - py
         local d = sqrt(dx * dx + dy * dy)
@@ -43,7 +72,7 @@ local function scan(walk)
     end
     local suffix = walk.suffix
     local nPoints = #points
-    for i = walk.nextIndex, nPoints do
+    for i = first, nPoints do
         local p = points[i]
         if p.map ~= map then break end
         local dx, dy = p.x - px, p.y - py
@@ -60,7 +89,7 @@ local function scan(walk)
             break
         end
     end
-    return ax or px, ay or py, total
+    return ax or px, ay or py, total + extra
 end
 
 -- Shared with the public API (EZpexAPI) so another addon can draw the same arrow.

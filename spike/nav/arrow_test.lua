@@ -26,14 +26,14 @@ assert(loadfile("spike/nav/locale.lua"))("EZpex", ns)
 assert(loadfile("spike/nav/arrow.lua"))("EZpex", ns)
 local function near(a, b) return math.abs(a - b) < 1e-6 end
 
--- Head at the origin. The road goes 30 yards north, then 40 yards west.
+-- Head at the origin. The road goes 60 yards north, then 40 yards west.
 local walk = {visible = true, nextIndex = 2, head = {x = 0, y = 0, map = 0},
-    points = {{x = 0, y = 0, map = 0}, {x = 30, y = 0, map = 0}, {x = 30, y = 40, map = 0}}}
+    points = {{x = 0, y = 0, map = 0}, {x = 60, y = 0, map = 0}, {x = 60, y = 40, map = 0}}}
 ns.UpdateArrow(walk, "Rendre la quête", 1/60)
 local frame, arrow = made.frame, made.texture
 local distance, caption = made[1], made[2]
 assert(frame.shown and arrow.shown, "arrow must appear with a visible route")
-assert(distance.text == "70 m" and caption.text == "Rendre la quête", "walking distance along the bends and title")
+assert(distance.text == "100 m" and caption.text == "Rendre la quête", "walking distance along the bends and title")
 assert(near(arrow.angle, 0) and arrow.color[1] < .5, "facing north along the road: straight up, turquoise")
 facing = math.pi / 2 -- turned to face west
 ns.UpdateArrow(walk, "Rendre la quête", 1/60)
@@ -44,7 +44,7 @@ assert(arrow.color[1] > .9, "facing away warms the arrow to orange")
 
 -- Past the corner, 10 yards before the end: aim west along the second leg.
 facing = 0
-walk.head.x, walk.head.y, walk.nextIndex = 30, 30, 3
+walk.head.x, walk.head.y, walk.nextIndex = 60, 30, 3
 ns.UpdateArrow(walk, nil, .2)
 assert(distance.text == "10 m" and arrow.angle > .5 and arrow.angle < 1.4,
     "a new bearing eases in instead of jumping: " .. arrow.angle)
@@ -59,8 +59,8 @@ ns.UpdateArrow(walk, nil, .2)
 assert(distance.text == "Arrivé" and not arrow.shown, "arrival replaces the arrow")
 
 -- Long distances keep a thousands separator.
-walk.points[3] = {x = 30, y = 1240, map = 0}
-walk.head.y = 0; walk.head.x = 30
+walk.points[3] = {x = 60, y = 1240, map = 0}
+walk.head.y = 0; walk.head.x = 60
 ns.UpdateArrow(walk, nil, .2)
 assert(distance.text == "1 240 m", "thousands separator: " .. tostring(distance.text))
 
@@ -72,10 +72,59 @@ assert(not frame.shown, "switching off hides the arrow")
 
 -- Duplicate vertex (zero-length segment) must never produce NaN.
 local dup = {visible = true, nextIndex = 2, head = {x = 0, y = 0, map = 0},
-    points = {{x = 0, y = 0, map = 0}, {x = 0, y = 0, map = 0}, {x = 25, y = 0, map = 0}}}
+    points = {{x = 0, y = 0, map = 0}, {x = 0, y = 0, map = 0}, {x = 100, y = 0, map = 0}}}
 local ax, ay, rem = ns.ArrowScan(dup)
-assert(ax == ax and ay == ay and near(ax, 10) and near(ay, 0) and near(rem, 25),
+assert(ax == ax and ay == ay and near(ax, 40) and near(ay, 0) and near(rem, 100),
     "zero-length segment must not yield NaN")
+
+-- 12 yards beside a straight road, the aim point lies 40 yards ahead along
+-- the route (join included): about 23° off the road, not straight sideways.
+local beside = {visible = true, nextIndex = 2, head = {x = 0, y = 12, map = 0},
+    join = {x = 0, y = 0, map = 0},
+    points = {{x = -50, y = 0, map = 0}, {x = 200, y = 0, map = 0}}}
+ax, ay = ns.ArrowScan(beside)
+local off = math.deg(math.abs(math.atan(ay - 12, ax)))
+assert(off > 20 and off < 26, "lateral offset must not send the arrow sideways: " .. off)
+
+-- A fresh route starting at a node a few yards behind the player, with the
+-- goal straight ahead: aim ahead, neither back at that node nor sideways.
+local behind = {visible = true, nextIndex = 2, head = {x = 0, y = 0, map = 0},
+    join = {x = -2, y = 3, map = 0},
+    points = {{x = 0, y = 3, map = 0}, {x = -8, y = 3, map = 0}, {x = 100, y = 2, map = 0}}}
+ax, ay, rem = ns.ArrowScan(behind)
+assert(ax > 39 and math.abs(ay) < 3, ("close node behind is skipped: %.1f, %.1f"):format(ax, ay))
+assert(math.abs(rem - (math.sqrt(13) + 6 + math.sqrt(108 * 108 + 1))) < 1e-6,
+    "the remaining distance still follows the route")
+-- Farther than 15 yards, the node is kept.
+behind.points[2], behind.join = {x = -30, y = 3, map = 0}, nil
+ax = ns.ArrowScan(behind)
+assert(ax < 0, "a far node behind is still followed: " .. ax)
+-- A close node ahead (bend in front of the player) is never skipped.
+local bend = {visible = true, nextIndex = 2, head = {x = 0, y = 0, map = 0},
+    points = {{x = 0, y = 0, map = 0}, {x = 10, y = 0, map = 0}, {x = 10, y = 100, map = 0}}}
+ax, ay = ns.ArrowScan(bend)
+assert(near(ax, 10) and near(ay, 30), "bend ahead is followed")
+-- Walking towards a bend or a hairpin, even 2 yards inside it, never skips its
+-- corner, whatever its index: the player has walked along the road to it.
+local turn = {visible = true, nextIndex = 3, head = {x = -10, y = 2, map = 0},
+    join = {x = -10, y = 0, map = 0},
+    points = {{x = -80, y = 0, map = 0}, {x = -50, y = 0, map = 0}, {x = 0, y = 0, map = 0}, {x = 0, y = 100, map = 0}}}
+ax, ay, rem = ns.ArrowScan(turn)
+assert(near(ax, 0) and near(ay, 28) and near(rem, 2 + 10 + 100), "90° bend kept: " .. ax .. ", " .. ay)
+local hairpin = {visible = true, nextIndex = 2, head = {x = 14, y = 0, map = 0},
+    points = {{x = 50, y = 0, map = 0}, {x = 0, y = 0, map = 0}, {x = 50, y = 4, map = 0}}}
+ax, ay, rem = ns.ArrowScan(hairpin)
+assert(near(rem, 14 + math.sqrt(2516)) and ax > 0 and ax < 26, "hairpin kept: " .. ax)
+-- A stair or door node behind at the start of the route: the aim skips it,
+-- but no false arrival although the goal is 1.4 yards away in a straight line.
+local stair = {visible = true, nextIndex = 2, head = {x = 11, y = 0, map = 0},
+    points = {{x = 11, y = 0, map = 0}, {x = 0, y = 0, map = 0}, {x = 12, y = 1, map = 0}}}
+ax, ay, rem = ns.ArrowScan(stair)
+assert(near(ax, 12) and near(ay, 1) and near(rem, 11 + math.sqrt(145)), "no fake arrival: " .. rem)
+-- The node after it on another map: no skip.
+behind.points[2], behind.points[3] = {x = -8, y = 3, map = 0}, {x = 100, y = 2, map = 1}
+ax = ns.ArrowScan(behind)
+assert(ax < 0, "no skip across maps")
 
 -- Precomputed suffix distances from NewWalkProgress match the full scan.
 assert(loadfile("spike/nav/navigation.lua"))("EZpex", ns)
