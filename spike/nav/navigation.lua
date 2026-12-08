@@ -4,10 +4,79 @@ local _, namespace = ...
 
 local abs, floor, max, min, sqrt = math.abs, math.floor, math.max, math.min, math.sqrt
 
+local function indoor(marks)
+    return floor((marks or 0) / 2) % 2 == 1
+end
+
+-- A quest's NPC has no height. In a house, the spot's cell holds the floors
+-- inside (indoor ground) under the roof, the highest surface and not indoor.
+-- Asked without a height, the walker ended on the ground beside the walls (the
+-- roof joins nothing) and drew its last stretch through them (Menethil Harbor,
+-- Sylessa Duskwhisper, 08.12.2026). A mine under a hill has the same cells
+-- (Fargodeep, Jangolode), so only a quest's NPC is aimed inside, never a map
+-- click or a creature's spawn; and a top far over the floors (the Ruins of
+-- Lordaeron over the Undercity, Ironforge's mountain) is no roof.
+local DEEP = 20      -- yd from the highest floor inside to a roof at most
+local SAME_FLOOR = 3 -- yd: floors this close are one
+local RING = {6, 12} -- yd around the spot where the ground outside is read
+
+local surfOut = {}
+local function surfacesAt(engine, map, x, y)
+    local ok, n = pcall(engine.SurfacesAt, map, x, y, surfOut)
+    if ok then return n end
+    return false
+end
+
+-- -> the height of the floor inside to aim at; false for none; nil while the
+-- spot's cell is loading.
+local function floorInside(engine, map, x, y)
+    if not engine.SurfacesAt then return false end
+    local n = surfacesAt(engine, map, x, y)
+    if n == nil then return nil end
+    if not n or n == 0 then return false end
+    local top, topMarks
+    for i = 1, n do
+        if not top or surfOut[i] > top then top, topMarks = surfOut[i], surfOut[-i] end
+    end
+    if indoor(topMarks) then return false end
+    local floors, highest = {}, nil
+    for i = 1, n do
+        local h, marks = surfOut[i], surfOut[-i] or 0
+        if h < top and marks % 2 == 0 then
+            -- Ground outside under the eaves: the NPC may stand there, against the wall.
+            if not indoor(marks) then return false end
+            floors[#floors + 1] = h
+            if not highest or h > highest then highest = h end
+        end
+    end
+    if not highest or top - highest > DEEP then return false end
+    table.sort(floors)
+    if floors[#floors] - floors[1] <= SAME_FLOOR then return floors[1] end
+    -- Several floors: the one level with the ground outside around the spot
+    -- (its door's), the ground floor mostly, not the cellar or upstairs.
+    local ground
+    for _, r in ipairs(RING) do
+        for k = 0, 7 do
+            local a = k * math.pi / 4
+            local m = surfacesAt(engine, map, x + r * math.cos(a), y + r * math.sin(a))
+            for i = 1, m or 0 do
+                local h, marks = surfOut[i], surfOut[-i] or 0
+                if not indoor(marks) and marks % 2 == 0 and h < top - 1 and (not ground or h < ground) then ground = h end
+            end
+        end
+    end
+    if not ground then return floors[1] end
+    local best
+    for _, h in ipairs(floors) do
+        if not best or abs(h - ground) < abs(best - ground) then best = h end
+    end
+    return best
+end
+
 -- forgetFloor (optional): called when the followed floor proved wrong.
 local function newNavigation(engine, getPosition, onRoute, getWalkOptions, forgetFloor)
     local navigation = {}
-    local quest, manual, pending
+    local quest, manual, pending, questNPC
     local generation = 0
 
     local function recalculate()
@@ -32,39 +101,66 @@ local function newNavigation(engine, getPosition, onRoute, getWalkOptions, forge
 
         local options = getWalkOptions and getWalkOptions()
         local retried = false
-        local function ask(start)
+        local inside = not manual and questNPC and target.z == nil
+            and floorInside(engine, target.map, target.x, target.y)
+        local reread = inside == nil
+        local plain -- the walk to the point as given, kept while the floor inside is tried
+        local function at(z)
+            return {map = target.map, x = target.x, y = target.y, z = z, uiMapID = target.uiMapID}
+        end
+        -- The client gives no height: the floor is followed, and can settle on
+        -- the terrain buried under a city where its data has holes (Stormwind's
+        -- canals). That ground joins the world only far away, so the walk is
+        -- "unreachable". As Polestar's walker, ask again without the start's
+        -- height, and drop that floor. -> the start without height, or nil.
+        local function freed(start, reason)
+            if reason ~= "unreachable" or start.z == nil or retried then return end
+            retried = true
+            if forgetFloor then forgetFloor() end
+            return {map = start.map, x = start.x, y = start.y, uiMapID = start.uiMapID}
+        end
+        local function ask(start, aim)
             local completed = false
             local function ready(points, costOrReason)
                 completed = true
                 if request ~= generation then return end
-                -- The client gives no height: the floor is followed, and can
-                -- settle on the terrain buried under a city where its data has
-                -- holes (Stormwind's canals). That ground joins the world only
-                -- far away, so the walk is "unreachable". As Polestar's walker,
-                -- ask again without the start's height, and drop that floor.
-                if not points and costOrReason == "unreachable" and start.z ~= nil and not retried then
-                    retried = true
-                    if forgetFloor then forgetFloor() end
-                    return ask({map = start.map, x = start.x, y = start.y, uiMapID = start.uiMapID})
-                end
                 pending = nil
+                if not points then
+                    local free = freed(start, costOrReason)
+                    if request ~= generation then return end
+                    if free then return ask(free, aim) end
+                    -- No walk to the floor inside: the point as it was given.
+                    if aim ~= target and (costOrReason == "unreachable" or costOrReason == "offmesh") then
+                        if not plain then return ask(start, target) end
+                        points, costOrReason = plain[1], plain[2]
+                    end
+                elseif aim == target and reread then
+                    -- The goal's cell was still loading: the search decoded it.
+                    reread = false
+                    inside = floorInside(engine, target.map, target.x, target.y)
+                    if inside then
+                        plain = {points, costOrReason}
+                        return ask(start, at(inside))
+                    end
+                end
                 onRoute(points, costOrReason, kind, target)
             end
-            local job = engine.Find(start.map, start, target, ready, options)
+            local job = engine.Find(start.map, start, aim, ready, options)
             if not completed and request == generation then
                 pending = job
             end
         end
-        ask(from)
+        ask(from, inside and at(inside) or target)
     end
 
-    function navigation:setTargets(questLeg, manualLeg)
-        quest, manual = questLeg, manualLeg
+    -- npc: the quest's leg ends at a quest's NPC (a turn-in, someone to talk to).
+    function navigation:setTargets(questLeg, manualLeg, npc)
+        quest, manual, questNPC = questLeg, manualLeg, npc
         recalculate()
     end
 
-    function navigation:setQuest(destination)
-        quest = destination
+    function navigation:setQuest(destination, npc)
+        quest, questNPC = destination, npc
         if not manual then recalculate() end
     end
 
@@ -173,21 +269,29 @@ local SAME = 3    -- yd of height change always allowed between two samples
 local SLOPE = 1.5 -- extra yd of height per yd walked (stairs, ramps)
 local HOLD = 16   -- yd walked over a hole at the floor's height before giving it up
 
+-- indoors: the client's IsIndoors. Under Ironforge's mountain (08.12.2026)
+-- every cell has the mountain's top over the streets, and where the city's
+-- data has holes only the mountain is left: after a flight or a hearth, the
+-- floor settled on the mountain, and the walk crossed the city in a straight
+-- line over it. Indoors, only the floors inside are followed.
 local function newFloorFollower(surfacesAt)
     local follower = {}
     local z, lastX, lastY, lastMap, held, loaded = nil, nil, nil, nil, 0, false
-    local out, areas, candidates, candCount = {}, {}, {}, 0
+    local outside, lastIndoors -- outside: z is a surface outside (no indoor mark)
+    local out, areas, candidates, candIndoor, candCount = {}, {}, {}, {}, 0
 
-    function follower:update(map, x, y)
+    function follower:update(map, x, y, indoors)
         if not (map and x and y) then return end
-        if loaded and lastMap == map and lastX == x and lastY == y then return end
+        indoors = indoors == true
+        if loaded and lastMap == map and lastX == x and lastY == y and lastIndoors == indoors then return end
+        lastIndoors = indoors
         local moved
         if lastMap == map and lastX then
             local dx, dy = x - lastX, y - lastY
             moved = dx == 0 and dy == 0 and 0 or sqrt(dx * dx + dy * dy)
         end
         lastX, lastY, lastMap = x, y, map
-        if not moved or moved > JUMP then z, held = nil, 0 end
+        if not moved or moved > JUMP then z, held, outside = nil, 0, nil end
         local n = surfacesAt(map, x, y, out, areas)
         if not n then
             loaded = false
@@ -203,38 +307,44 @@ local function newFloorFollower(surfacesAt)
         candCount = 0
         for i = 1, n do
             local indoor = floor((out[-i] or 0) / 2) % 2 == 1
-            if not (top and out[i] < top and (areas[i] or 0) == 0 and not indoor) then
+            if not (top and out[i] < top and (areas[i] or 0) == 0 and not indoor) and (indoor or not indoors) then
                 candCount = candCount + 1
-                candidates[candCount] = out[i]
+                candidates[candCount], candIndoor[candCount] = out[i], indoor
             end
         end
         if z then
             -- A building's floor wins over the buried ground when both are in reach.
-            local reach, best, bestDist = SAME + SLOPE * (moved or 0), nil, nil
+            local reach, best, bestDist, bestOutside = SAME + SLOPE * (moved or 0), nil, nil, nil
             for i = 1, candCount do
                 local h = candidates[i]
                 local d = abs(h - z)
-                if d <= reach and (not best or d < bestDist) then best, bestDist = h, d end
+                if d <= reach and (not best or d < bestDist) then best, bestDist, bestOutside = h, d, not candIndoor[i] end
             end
-            if not best then
+            if not best and not indoors then
                 for i = 1, n do
                     local d = abs(out[i] - z)
-                    if d <= reach and (not best or d < bestDist) then best, bestDist = out[i], d end
+                    if d <= reach and (not best or d < bestDist) then
+                        best, bestDist, bestOutside = out[i], d, floor((out[-i] or 0) / 2) % 2 == 0
+                    end
                 end
             end
             if best then
-                z, held = best, 0
+                z, held, outside = best, 0, bestOutside
+            elseif indoors and outside then
+                z, held, outside = nil, 0, nil -- a floor outside (the mountain) while indoors
             else
+                -- Indoors over a hole (no floor inside in the data), the player
+                -- is still on the last floor inside: keep it.
                 held = held + (moved or 0)
-                if held > HOLD then z, held = nil, 0 end
+                if held > HOLD and not (indoors and candCount == 0) then z, held, outside = nil, 0, nil end
             end
         end
-        if not z and candCount == 1 then z = candidates[1] end
+        if not z and candCount == 1 then z, outside = candidates[1], not candIndoor[1] end
     end
 
     -- The floor proved wrong (no walk from it): read it again from scratch.
     function follower:forget()
-        z, held, lastX, loaded = nil, 0, nil, false
+        z, held, lastX, loaded, outside, lastIndoors = nil, 0, nil, false, nil, nil
     end
 
     -- The followed height, or nil with the surfaces the player may stand on.

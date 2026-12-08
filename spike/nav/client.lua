@@ -58,7 +58,8 @@ local function playerPosition()
     local floors
     if z == 0 then z = nil end
     if not z and floorFollower then
-        floorFollower:update(map, x, y)
+        local indoors = read(IsIndoors)
+        floorFollower:update(map, x, y, indoors == true or indoors == 1)
         z, floors = floorFollower:height()
     end
     return {map = map, x = x, y = y, z = z, floors = floors,
@@ -265,7 +266,9 @@ local function refreshTravel(force, pos)
         searching, replacingDeviation, offPathAge = true, not changed and deviated, 0
         routeError, retry = nil, false
         cachedPos = pos
-        nav:setTargets(not manual and leg or nil, manual and leg or nil)
+        -- A turn-in or someone to talk to: an NPC, maybe inside a house.
+        local npc = not manual and leg ~= nil and leg == goal and current and current.npc == true
+        nav:setTargets(not manual and leg or nil, manual and leg or nil, npc)
         cachedPos = nil
     end
     if not routeUpdated then
@@ -304,7 +307,7 @@ local function refreshPlan(force, pos)
     if pos == nil then pos = playerPosition() end
     refreshList(pos)
     local steps, message
-    steps, message, readyPoints = ns.JournalPlan(pos, db.gap, db.gapBelow, db.focusQuest)
+    steps, message, readyPoints = ns.JournalPlan(pos, db.gap, db.gapBelow, db.focusQuest, db.allQuests)
     current, following, emptyMessage = steps and steps[1], steps and steps[2], message
     refreshTravel(force, pos)
     if db.mobIcons and ns.SetQuestTargets then ns.SetQuestTargets(ns.QuestTargets(db.hiddenIcons)) end
@@ -349,6 +352,12 @@ end
 function ns.SetHearth(enabled)
     db.hearth = enabled
     refreshTravel(true)
+    if ns.RefreshOptions then ns.RefreshOptions() end
+end
+-- Untracked quests count too (the client caps the tracked ones).
+function ns.SetAllQuests(enabled)
+    db.allQuests = enabled
+    refreshPlan(false)
     if ns.RefreshOptions then ns.RefreshOptions() end
 end
 function ns.SetArrow(enabled)
@@ -466,6 +475,15 @@ function ns.GoToClassTrainer()
     guideToService(trainer, L.TRAIN_WITH, distance)
 end
 
+-- /ezpex familiers: the nearest pet trainer, for hunters.
+function ns.GoToPetTrainer()
+    local pos = playerPosition()
+    if not pos then notice(L.ERR_NO_POSITION) return end
+    local trainer, distance = ns.NearestPetTrainer(pos, playerSide())
+    if not trainer then notice(L.PET_NONE) return end
+    guideToService(trainer, L.PET_WITH, distance)
+end
+
 local hooked
 local function attachMap()
     local map = WorldMapFrame
@@ -504,6 +522,7 @@ driver:SetScript("OnEvent", function(_, event, ...)
         local below = tonumber(db.gapBelow)
         db.gapBelow = below and max(0, min(GAP_BELOW_MAX, math.floor(below))) or false
         db.hearth = db.hearth == true
+        db.allQuests = db.allQuests == true
         db.arrow = db.arrow == true
         db.mobIcons = db.mobIcons ~= false
         db.alwaysPlates = db.alwaysPlates ~= false
@@ -602,6 +621,8 @@ local function command(input)
     elseif verb == "munitions" or verb == "ammo" then ns.GoToAmmoVendor(rest)
     elseif cmd == "classe" or cmd == "class" or cmd == "maitre" or cmd == "maître" or cmd == "trainer" then
         ns.GoToClassTrainer()
+    elseif cmd == "familiers" or cmd == "familier" or cmd == "pet" or cmd == "pets" or cmd == "dresseur" then
+        ns.GoToPetTrainer()
     elseif cmd == "suivi" or cmd == "tracker" then
         if ns.ToggleTrackerOptions then ns.ToggleTrackerOptions() end
     elseif cmd == "diag" then
@@ -610,7 +631,7 @@ local function command(input)
         local now = read(GetTime)
         local shown = current and {title = current.title, quest = current.questID, kind = current.kind,
             ready = current.readyToTurnIn} or nil
-        db.diag = ns.JournalDiagnostics(playerPosition(), db.gap, db.gapBelow)
+        db.diag = ns.JournalDiagnostics(playerPosition(), db.gap, db.gapBelow, db.allQuests)
         db.diag.shown, db.diag.manual = shown, manual ~= nil
         db.diag.planAge = plannedAt and now and now - plannedAt
         db.diag.events = {}

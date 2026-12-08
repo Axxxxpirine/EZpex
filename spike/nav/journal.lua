@@ -21,11 +21,11 @@ local function loadNames()
         for id, name in pairs(names.quest) do local r = db.quests[id]; if r then r[1] = name end end
     end
     if names.npc then
-        local ammo, trainers = ns.AmmoDB or {}, ns.ClassTrainerDB or {}
+        local ammo, trainers, pets = ns.AmmoDB or {}, ns.ClassTrainerDB or {}, ns.PetTrainerDB or {}
         for id, name in pairs(names.npc) do
             local r = db.entities[id]
             if r then r[1] = name end
-            r = ammo[id] or trainers[id]
+            r = ammo[id] or trainers[id] or pets[id]
             if r then r[1] = name end
         end
     end
@@ -681,8 +681,9 @@ end
 -- gap: levels allowed above the character (default 2); below: levels allowed
 -- under it, or nil for no lower limit. A quest ready to hand in always counts.
 -- focus: a quest ID chosen in the tracker ("Guide to this quest"); while it is
--- in the log, only that quest counts.
-function ns.JournalPlan(player, gap, below, focus)
+-- in the log, only that quest counts. all: every held quest counts, tracked or
+-- not (the client caps the tracked quests: past it, the rest cannot be checked).
+function ns.JournalPlan(player, gap, below, focus, all)
     loadNames()
     local api = C_QuestLog
     if not (api and api.GetNumQuestLogEntries and api.GetInfo) then
@@ -712,7 +713,7 @@ function ns.JournalPlan(player, gap, below, focus)
     local focused = focus and seen[focus]
     for i = 1, nEntries do
         local entry = entries[i]
-        if (focused and entry.id == focus) or (not focused and (not anyWatched or entry.watched)) then
+        if (focused and entry.id == focus) or (not focused and (all or not anyWatched or entry.watched)) then
             if not questActions(ctx, entry.info, entry.id) then deferred = deferred + 1 end
         end
     end
@@ -744,6 +745,8 @@ function ns.JournalPlan(player, gap, below, focus)
     for i = 1, #route do
         local step = route[i]
         if step.recipient and step.point and step.point.name then step.title = step.recipient:format(step.point.name) end
+        -- A turn-in or someone to talk to ends at a quest's NPC (client.lua).
+        step.npc = step.recipient ~= nil or nil
         step.used, step.batch, step.choices, step.recipient = nil, nil, nil, nil
     end
     return route, nil, readyPoints
@@ -752,7 +755,7 @@ end
 -- /ezpex diag: what the client reports for each held quest, what EZpex
 -- concludes from it, and the resulting order of stops. Kept in the saved
 -- variables so a bug seen in game can be read back after a /reload.
-function ns.JournalDiagnostics(player, gap, below)
+function ns.JournalDiagnostics(player, gap, below, all)
     loadNames()
     local api = C_QuestLog
     local out = {time = read(date, "%Y-%m-%d %H:%M:%S"), level = read(UnitLevel, "player"), gap = gap, below = below, quests = {},
@@ -792,7 +795,7 @@ function ns.JournalDiagnostics(player, gap, below)
         end
     end
     out.route = {}
-    for i, s in ipairs(ns.JournalPlan(player, gap, below)) do
+    for i, s in ipairs(ns.JournalPlan(player, gap, below, nil, all)) do
         out.route[i] = {kind = s.kind, quest = s.questID, title = s.title, ready = s.readyToTurnIn,
             localTurnIn = s.localTurnIn, x = s.point and s.point.x, y = s.point and s.point.y}
     end
@@ -857,6 +860,11 @@ function ns.NearestClassTrainer(player, class, side, level)
     if not point then point, distance = nearestService(rows, player, side, teaches) end
     if point then point.z = rows[point.npc][5] end
     return point, distance
+end
+
+-- /ezpex familiers: the hunters' nearest pet trainer of the side.
+function ns.NearestPetTrainer(player, side)
+    return nearestService(ns.PetTrainerDB, player, side, function() return true end)
 end
 
 -- Nameplate icons: the creatures the held quests still need, by NPC ID.

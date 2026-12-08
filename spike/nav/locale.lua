@@ -20,6 +20,7 @@ T.enUS = {
     TIP_OPEN = "Click to open the settings", TIP_DRAG_TRACKER = "Drag to move the tracker",
     THEN = "Then · %s",
     GAP = "Level gap above     +%d", GAP_BELOW = "Level gap below     -%d", GAP_BELOW_OFF = "Level gap below     off", THEME = "Route style     %s",
+    ALL_QUESTS = "Include untracked quests",
     HEARTH = "Suggest the hearthstone", ARROW_OPTION = "Show the direction arrow", MOB_ICONS = "Quest icons above creatures", PLATES_ALWAYS = "Always show nameplates",
     TIP_BUTTON_CLICK = "Left-click to open the settings", TIP_BUTTON_DRAG = "Drag to move the button",
     ARROW_TITLE = "EZpex arrow", ARROW_DISTANCE = "Walking distance to the destination",
@@ -41,6 +42,7 @@ T.enUS = {
     AMMO_NONE = "No known ammunition vendor on this continent.", STRAIGHT = "%s in a straight line",
     TRAIN_WITH = "Class training with %s", TRAINER_NONE = "No known class trainer on this continent.",
     MAP_AMMO = "Nearest ammunition vendor", MAP_TRAINER = "Nearest class trainer", MAP_CLICK = "Click to make it the destination",
+    PET_WITH = "Pet training with %s", PET_NONE = "No known pet trainer on this continent.", MAP_PET = "Nearest pet trainer",
 }
 
 T.frFR = {
@@ -59,6 +61,7 @@ T.frFR = {
     TIP_OPEN = "Cliquer pour ouvrir les réglages", TIP_DRAG_TRACKER = "Glisser pour déplacer le suivi",
     THEN = "Puis · %s",
     GAP = "Écart au-dessus     +%d", GAP_BELOW = "Écart en dessous     -%d", GAP_BELOW_OFF = "Écart en dessous     aucun", THEME = "Style du tracé     %s",
+    ALL_QUESTS = "Inclure les quêtes non suivies",
     HEARTH = "Proposer la pierre de foyer", ARROW_OPTION = "Afficher la flèche de direction", MOB_ICONS = "Icônes de quête sur les mobs", PLATES_ALWAYS = "Toujours afficher les barres de nom",
     TIP_BUTTON_CLICK = "Clic gauche pour ouvrir les réglages", TIP_BUTTON_DRAG = "Glisser pour déplacer la bulle",
     ARROW_TITLE = "Flèche EZpex", ARROW_DISTANCE = "Distance à pied jusqu'à l'arrivée",
@@ -80,6 +83,7 @@ T.frFR = {
     AMMO_NONE = "Aucun marchand de munitions connu sur ce continent.", STRAIGHT = "%s à vol d'oiseau",
     TRAIN_WITH = "S'entraîner chez %s", TRAINER_NONE = "Aucun maître de classe connu sur ce continent.",
     MAP_AMMO = "Marchand de munitions le plus proche", MAP_TRAINER = "Maître de classe le plus proche", MAP_CLICK = "Cliquer pour en faire la destination",
+    PET_WITH = "Dressage chez %s", PET_NONE = "Aucun maître des familiers connu sur ce continent.", MAP_PET = "Maître des familiers le plus proche",
 }
 
 T.deDE = {
@@ -98,6 +102,7 @@ T.deDE = {
     TIP_OPEN = "Klicken, um die Einstellungen zu öffnen", TIP_DRAG_TRACKER = "Ziehen, um den Tracker zu verschieben",
     THEN = "Danach · %s",
     GAP = "Stufen darüber     +%d", GAP_BELOW = "Stufen darunter     -%d", GAP_BELOW_OFF = "Stufen darunter     aus", THEME = "Routenstil     %s",
+    ALL_QUESTS = "Nicht verfolgte Quests einbeziehen",
     HEARTH = "Ruhestein vorschlagen", ARROW_OPTION = "Richtungspfeil anzeigen", MOB_ICONS = "Questsymbole über Kreaturen", PLATES_ALWAYS = "Namensplaketten immer anzeigen",
     TIP_BUTTON_CLICK = "Linksklick, um die Einstellungen zu öffnen",
     TIP_BUTTON_DRAG = "Ziehen, um die Schaltfläche zu verschieben",
@@ -120,6 +125,7 @@ T.deDE = {
     AMMO_NONE = "Kein bekannter Munitionshändler auf diesem Kontinent.", STRAIGHT = "%s Luftlinie",
     TRAIN_WITH = "Klassentraining bei %s", TRAINER_NONE = "Kein bekannter Klassenlehrer auf diesem Kontinent.",
     MAP_AMMO = "Nächster Munitionshändler", MAP_TRAINER = "Nächster Klassenlehrer", MAP_CLICK = "Klicken, um ihn als Ziel festzulegen",
+    PET_WITH = "Tierausbildung bei %s", PET_NONE = "Kein bekannter Tierausbilder auf diesem Kontinent.", MAP_PET = "Nächster Tierausbilder",
 }
 
 T.esES = {
@@ -138,6 +144,7 @@ T.esES = {
     TIP_OPEN = "Haz clic para abrir los ajustes", TIP_DRAG_TRACKER = "Arrastra para mover el seguimiento",
     THEN = "Después · %s",
     GAP = "Margen superior     +%d", GAP_BELOW = "Margen inferior     -%d", GAP_BELOW_OFF = "Margen inferior     sin límite", THEME = "Estilo de ruta     %s",
+    ALL_QUESTS = "Incluir misiones sin seguimiento",
     HEARTH = "Proponer la piedra de hogar", ARROW_OPTION = "Mostrar la flecha de dirección", MOB_ICONS = "Iconos de misión sobre criaturas", PLATES_ALWAYS = "Mostrar siempre las placas de nombre",
     TIP_BUTTON_CLICK = "Clic izquierdo para abrir los ajustes", TIP_BUTTON_DRAG = "Arrastra para mover el botón",
     ARROW_TITLE = "Flecha de EZpex", ARROW_DISTANCE = "Distancia a pie hasta el destino",
@@ -159,6 +166,7 @@ T.esES = {
     AMMO_NONE = "No hay ningún vendedor de munición conocido en este continente.", STRAIGHT = "%s en línea recta",
     TRAIN_WITH = "Entrenar con %s", TRAINER_NONE = "No hay ningún instructor de clase conocido en este continente.",
     MAP_AMMO = "Vendedor de munición más cercano", MAP_TRAINER = "Instructor de clase más cercano", MAP_CLICK = "Haz clic para fijarlo como destino",
+    PET_WITH = "Adiestrar mascota con %s", PET_NONE = "No hay ningún instructor de mascotas conocido en este continente.", MAP_PET = "Instructor de mascotas más cercano",
 }
 
 -- Latin American Spanish: the Spanish table with a few regional wordings.
@@ -187,6 +195,7 @@ T.ptBR = {
     TIP_OPEN = "Clique para abrir as configurações", TIP_DRAG_TRACKER = "Arraste para mover o rastreador",
     THEN = "Depois · %s",
     GAP = "Margem acima     +%d", GAP_BELOW = "Margem abaixo     -%d", GAP_BELOW_OFF = "Margem abaixo     sem limite", THEME = "Estilo da rota     %s",
+    ALL_QUESTS = "Incluir missões não rastreadas",
     HEARTH = "Sugerir a pedra de regresso", ARROW_OPTION = "Mostrar a seta de direção", MOB_ICONS = "Ícones de missão sobre criaturas", PLATES_ALWAYS = "Sempre mostrar as placas de nome",
     TIP_BUTTON_CLICK = "Clique esquerdo para abrir as configurações", TIP_BUTTON_DRAG = "Arraste para mover o botão",
     ARROW_TITLE = "Seta do EZpex", ARROW_DISTANCE = "Distância a pé até o destino",
@@ -208,6 +217,7 @@ T.ptBR = {
     AMMO_NONE = "Nenhum vendedor de munição conhecido neste continente.", STRAIGHT = "%s em linha reta",
     TRAIN_WITH = "Treinar com %s", TRAINER_NONE = "Nenhum instrutor de classe conhecido neste continente.",
     MAP_AMMO = "Vendedor de munição mais próximo", MAP_TRAINER = "Instrutor de classe mais próximo", MAP_CLICK = "Clique para torná-lo o destino",
+    PET_WITH = "Adestramento com %s", PET_NONE = "Nenhum adestrador conhecido neste continente.", MAP_PET = "Adestrador mais próximo",
 }
 
 T.ruRU = {
@@ -226,6 +236,7 @@ T.ruRU = {
     TIP_OPEN = "Нажмите, чтобы открыть настройки", TIP_DRAG_TRACKER = "Перетащите, чтобы переместить список",
     THEN = "Затем · %s",
     GAP = "Порог выше     +%d", GAP_BELOW = "Порог ниже     -%d", GAP_BELOW_OFF = "Порог ниже     нет", THEME = "Стиль маршрута     %s",
+    ALL_QUESTS = "Учитывать неотслеживаемые задания",
     HEARTH = "Предлагать камень возвращения", ARROW_OPTION = "Показывать стрелку направления", MOB_ICONS = "Значки заданий над существами", PLATES_ALWAYS = "Всегда показывать индикаторы",
     TIP_BUTTON_CLICK = "ЛКМ — открыть настройки", TIP_BUTTON_DRAG = "Перетащите, чтобы переместить кнопку",
     ARROW_TITLE = "Стрелка EZpex", ARROW_DISTANCE = "Пешее расстояние до цели",
@@ -247,6 +258,7 @@ T.ruRU = {
     AMMO_NONE = "На этом континенте нет известных продавцов боеприпасов.", STRAIGHT = "%s по прямой",
     TRAIN_WITH = "Обучение у наставника: %s", TRAINER_NONE = "На этом континенте нет известных наставников вашего класса.",
     MAP_AMMO = "Ближайший продавец боеприпасов", MAP_TRAINER = "Ближайший наставник класса", MAP_CLICK = "Щелкните, чтобы сделать его пунктом назначения",
+    PET_WITH = "Дрессировка питомца: %s", PET_NONE = "На этом континенте нет известных дрессировщиков.", MAP_PET = "Ближайший дрессировщик",
 }
 
 T.koKR = {
@@ -265,6 +277,7 @@ T.koKR = {
     TIP_OPEN = "클릭하여 설정 열기", TIP_DRAG_TRACKER = "드래그하여 추적기 이동",
     THEN = "다음 · %s",
     GAP = "위 레벨 차이     +%d", GAP_BELOW = "아래 레벨 차이     -%d", GAP_BELOW_OFF = "아래 레벨 차이     제한 없음", THEME = "경로 스타일     %s",
+    ALL_QUESTS = "추적하지 않는 퀘스트 포함",
     HEARTH = "귀환석 제안", ARROW_OPTION = "방향 화살표 표시", MOB_ICONS = "대상 위에 퀘스트 아이콘 표시", PLATES_ALWAYS = "이름표 항상 표시",
     TIP_BUTTON_CLICK = "왼쪽 클릭: 설정 열기", TIP_BUTTON_DRAG = "드래그하여 버튼 이동",
     ARROW_TITLE = "EZpex 화살표", ARROW_DISTANCE = "목적지까지 도보 거리",
@@ -286,6 +299,7 @@ T.koKR = {
     AMMO_NONE = "이 대륙에 알려진 탄약 상인이 없습니다.", STRAIGHT = "직선 거리 %s",
     TRAIN_WITH = "%s에게서 직업 수련", TRAINER_NONE = "이 대륙에 알려진 직업 상급자가 없습니다.",
     MAP_AMMO = "가장 가까운 탄약 상인", MAP_TRAINER = "가장 가까운 직업 상급자", MAP_CLICK = "클릭하여 목적지로 설정",
+    PET_WITH = "%s에게서 야수 수련", PET_NONE = "이 대륙에 알려진 야수 조련사가 없습니다.", MAP_PET = "가장 가까운 야수 조련사",
 }
 
 T.zhCN = {
@@ -304,6 +318,7 @@ T.zhCN = {
     TIP_OPEN = "点击打开设置", TIP_DRAG_TRACKER = "拖动以移动追踪器",
     THEN = "然后 · %s",
     GAP = "高于等级     +%d", GAP_BELOW = "低于等级     -%d", GAP_BELOW_OFF = "低于等级     不限", THEME = "路线样式     %s",
+    ALL_QUESTS = "包括未追踪的任务",
     HEARTH = "建议使用炉石", ARROW_OPTION = "显示方向箭头", MOB_ICONS = "在怪物头顶显示任务图标", PLATES_ALWAYS = "总是显示姓名板",
     TIP_BUTTON_CLICK = "左键点击打开设置", TIP_BUTTON_DRAG = "拖动以移动按钮",
     ARROW_TITLE = "EZpex 箭头", ARROW_DISTANCE = "到目的地的步行距离",
@@ -325,6 +340,7 @@ T.zhCN = {
     AMMO_NONE = "此大陆上没有已知的弹药商人。", STRAIGHT = "直线距离 %s",
     TRAIN_WITH = "向%s学习职业技能", TRAINER_NONE = "此大陆上没有已知的职业训练师。",
     MAP_AMMO = "最近的弹药商人", MAP_TRAINER = "最近的职业训练师", MAP_CLICK = "点击设为目的地",
+    PET_WITH = "向%s学习宠物技能", PET_NONE = "此大陆上没有已知的宠物训练师。", MAP_PET = "最近的宠物训练师",
 }
 
 T.zhTW = {
@@ -343,6 +359,7 @@ T.zhTW = {
     TIP_OPEN = "點擊開啟設定", TIP_DRAG_TRACKER = "拖曳以移動追蹤器",
     THEN = "然後 · %s",
     GAP = "高於等級     +%d", GAP_BELOW = "低於等級     -%d", GAP_BELOW_OFF = "低於等級     不限", THEME = "路線樣式     %s",
+    ALL_QUESTS = "包括未追蹤的任務",
     HEARTH = "建議使用爐石", ARROW_OPTION = "顯示方向箭頭", MOB_ICONS = "在怪物頭頂顯示任務圖示", PLATES_ALWAYS = "總是顯示名條",
     TIP_BUTTON_CLICK = "左鍵點擊開啟設定", TIP_BUTTON_DRAG = "拖曳以移動按鈕",
     ARROW_TITLE = "EZpex 箭頭", ARROW_DISTANCE = "到目的地的步行距離",
@@ -364,6 +381,7 @@ T.zhTW = {
     AMMO_NONE = "此大陸上沒有已知的彈藥商人。", STRAIGHT = "直線距離 %s",
     TRAIN_WITH = "向%s學習職業技能", TRAINER_NONE = "此大陸上沒有已知的職業訓練師。",
     MAP_AMMO = "最近的彈藥商人", MAP_TRAINER = "最近的職業訓練師", MAP_CLICK = "點擊設為目的地",
+    PET_WITH = "向%s學習寵物技能", PET_NONE = "此大陸上沒有已知的寵物訓練師。", MAP_PET = "最近的寵物訓練師",
 }
 
 -- Tracker appearance (trackeroptions.lua), after Questie's tracker options.

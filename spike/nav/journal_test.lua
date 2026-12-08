@@ -44,6 +44,7 @@ ready[66] = true
 route = ns.JournalPlan(darkshire, 2)
 assert(#route == 1 and route[1].kind == "turnin")
 assert(route[1].title == "Rendre à Greffier Daltry" and route[1].detail == "La légende de Stalvan")
+assert(route[1].npc == true and route[1].recipient == nil, "a turn-in's NPC is not flagged for the walk to her floor inside")
 local p = route[1].point
 assert(p.map == 0 and p.uiMapID == 1431)
 assertNear(p.x,-10559.066)
@@ -52,6 +53,7 @@ print(("66, personnage 22, quête 28, seuil +2 : %s (%.1f, %.1f)"):format(route[
 ready[66] = false
 route = ns.JournalPlan(darkshire, 6)
 assert(#route == 1 and route[1].kind == "objective" and route[1].point.uiMapID == 1431)
+assert(route[1].npc == (route[1].key == "q66:visit" or nil), "only someone to talk to is flagged as an NPC: " .. route[1].key)
 assert(route[1].level == 28 and route[1].quest == "La légende de Stalvan", "the tracker gets the quest and its level")
 -- The lower gap is separate: at level 40, a level 28 quest is 12 levels under.
 level = 40
@@ -229,6 +231,9 @@ C_QuestLog.GetQuestWatchType = function(id) if watched[id] then return 0 end end
 route = ns.JournalPlan({map=0,x=0,y=0},2)
 assert(#route == 3 and countQuest(route, totem) == 2 and countQuest(route, juice) == 1,
     "untracked quests must leave the route")
+-- Joey, 08.12.2026: the client caps the tracked quests, so an option counts
+-- the untracked ones too.
+assert(#ns.JournalPlan({map=0,x=0,y=0},2,nil,nil,true) == 6, "the option kept only the tracked quests")
 watched = {[tube] = true}
 route = ns.JournalPlan({map=0,x=0,y=0},2)
 assert(#route == 2 and route[1].questID == tube and route[2].questID == tube, "only the tracked tube")
@@ -278,6 +283,16 @@ trainer = ns.NearestClassTrainer(goldshire, "WARRIOR", "H", 30)
 assert(trainer and ns.ClassTrainerDB[trainer.npc][2] ~= "A", "a Horde warrior is sent to a Horde trainer")
 assert(ns.NearestClassTrainer(goldshire, "SHAMAN", "H", 30) == nil, "no Horde shaman trainer in the Eastern Kingdoms")
 assert(ns.NearestClassTrainer(goldshire, "MAGE", "A", 12).name == ns.ClassTrainerDB[328][1])
+-- /ezpex familiers: the hunters' pet trainers, by side.
+local pet, petYards = ns.NearestPetTrainer(goldshire, "A")
+assert(pet and pet.npc == 258930 and pet.uiMapID == 1429 and petYards < 60, "Isaac Chan near Goldshire")
+pet = ns.NearestPetTrainer({map = 1, x = -2250, y = -350}, "H")
+assert(pet and pet.npc == 3688, "Reban Freerunner in Mulgore for the Horde")
+pet = ns.NearestPetTrainer({map = 1, x = -2250, y = -350}, "A")
+assert(pet and ns.PetTrainerDB[pet.npc][2] ~= "H", "an Alliance hunter is sent to an Alliance trainer")
+for id, v in pairs(ns.PetTrainerDB) do
+    assert(type(v[1]) == "string" and v[1] ~= "" and v[3] == "HUNTER" and v[4]:match("^%d+,1,"), "pet trainer " .. id)
+end
 for id, v in pairs(ns.ClassTrainerDB) do
     assert(type(v[1]) == "string" and v[1] ~= "" and v[3]:match("^%u+$"), "trainer " .. id)
 end

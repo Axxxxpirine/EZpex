@@ -1,5 +1,6 @@
 """Build EZpex's service places from Polestar: the ammunition vendors of its
-Codex (Polestar_Codex) and its class trainers (Polestar/Core/ClassTrainers.lua)."""
+Codex (Polestar_Codex) and its class trainers (Polestar/Core/ClassTrainers.lua),
+plus the hunters' pet trainers below."""
 
 import re
 from pathlib import Path
@@ -140,6 +141,36 @@ def class_trainers(addons, frames):
     return trainers
 
 
+# The pet trainers of Classic and Forever, as Questie lists them for hunters
+# (Questie/Modules/QuestieMenu/ClassTrainers.lua), spawns from QuestieDB
+# (GPL-3.0), in the live map frame: {npc: (name, side, spots)}.
+PET_TRAINERS = {
+    543: ("Nalesette Wildbringer", "A", "1448,1,62.2,24.37"),
+    2878: ("Peria Lamenur", "A", "1426,1,46.68,54 1426,1,71.04,38.03"),
+    2879: ("Karrina Mekenda", "A", "1453,1,67.32,36.81"),
+    3306: ("Keldas", "A", "1438,1,56.79,59.78"),
+    3545: ("Claude Erksine", "A", "1432,1,82.22,62.84"),
+    3620: ("Harruk", "H", "1411,1,52.03,43.55"),
+    3622: ("Grokor", "H", "1435,1,47.35,52.89"),
+    3624: ("Zudd", "H", "1434,1,31.11,28.94"),
+    3688: ("Reban Freerunner", "H", "1412,1,46.84,59.69"),
+    3698: ("Bolyun", "A", "1440,1,17.98,60.04"),
+    3702: ("Alanndarian Nightsong", "A", "1439,1,37.69,40.66"),
+    4320: ("Caelyb", "A", "1440,1,49.72,66.97"),
+    10086: ("Hesuwa Thunderhorn", "H", "1456,1,54.09,83.99"),
+    10088: ("Xao'tsu", "H", "1454,1,66.32,14.81"),
+    10089: ("Silvaria", "A", "1457,1,42.47,9.17"),
+    10090: ("Belia Thundergranite", "A", "1455,1,70.86,85.83"),
+    254411: ("Quel'dora Quickgale", "AH", "2521,1,59.92,72.87"),
+    258930: ("Isaac Chan", "A", "1429,1,41.79,66.37"),
+}
+
+
+def pet_trainers():
+    """{npc: [name, side, "HUNTER", spots]}: the class trainers' shape, without height."""
+    return {npc: [name, side, "HUNTER", spots] for npc, (name, side, spots) in PET_TRAINERS.items()}
+
+
 def write_table(output, name, table):
     output.write(f"ns.{name} = {{\n")
     for ident, value in sorted(table.items()):
@@ -153,6 +184,7 @@ def build_services_data(addons, target):
     frame_text = (Path(addons) / "Polestar_QuestDB" / "MapFrames.lua").read_text(encoding="utf-8")
     frames = {int(ident) for ident in re.findall(r'\[(\d+)\]\s*=\s*\{', frame_text)}
     vendors, trainers = ammo_vendors(addons, frames), class_trainers(addons, frames)
+    pets = pet_trainers()
     target = Path(target)
     with (target / "services-data.lua").open("w", encoding="utf-8") as output:
         output.write("-- Service places adapted from Polestar (GPL-3.0): ammunition vendors from its Codex\n")
@@ -164,5 +196,7 @@ def build_services_data(addons, target):
         write_table(output, "AmmoDB", vendors)
         output.write("-- {name, side, classes, spot, height, highest level taught (starting areas)}\n")
         write_table(output, "ClassTrainerDB", trainers)
+        output.write("-- Hunters' pet trainers (Questie, QuestieDB: GPL-3.0): {name, side, classes, spots}\n")
+        write_table(output, "PetTrainerDB", pets)
     (target / "Services-Codex-LICENSE.txt").write_bytes((Path(addons) / "Polestar_Codex" / "LICENSE-DATA.txt").read_bytes())
-    return set(vendors) | set(trainers)
+    return set(vendors) | set(trainers) | set(pets)

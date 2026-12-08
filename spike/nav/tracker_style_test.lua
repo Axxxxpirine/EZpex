@@ -423,4 +423,18 @@ reset.scripts.OnClick(reset)
 assert(ns.TrackerStyle().width == 240 and ns.TrackerStyle().colors == "minimal", "reset to Questie's defaults")
 ns.ToggleTrackerOptions()
 assert(not panel.shown)
+-- The settings panel: "Include untracked quests" (Joey, 08.12.2026).
+db.gap, db.gapBelow, db.allQuests, db.arrow, db.mobIcons, db.alwaysPlates = 2, false, false, true, true, true
+ns.RouteStyle = {current = {key = "lisere"}}
+local allSet
+ns.SetAllQuests = function(v) allSet = v end
+ns.ToggleOptions()
+local allBox
+for _, w in ipairs(frames) do
+    if w.kind == "FontString" and w.text == "Inclure les quêtes non suivies" then allBox = w.parent end
+end
+assert(allBox and allBox.kind == "CheckButton" and allBox.checked == false, "no untracked quests option in the panel")
+allBox.checked = true
+allBox.scripts.OnClick(allBox)
+assert(allSet == true, "the option is not passed on")
 print("Suivi façon Questie : liste par zones, tri, filtres, raccourcis, menu, défilement, couleurs, polices, réduction, combat, fond, fondu, coin et fenêtre de réglages")

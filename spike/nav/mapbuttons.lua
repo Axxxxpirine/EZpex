@@ -1,6 +1,7 @@
--- Two round buttons in the world map's top-left corner: the nearest
--- ammunition vendor and the nearest class trainer become the GPS goal
--- (ns.GoToAmmoVendor, ns.GoToClassTrainer in client.lua).
+-- Round buttons in the world map's top-left corner: the nearest ammunition
+-- vendor, the nearest class trainer and, for hunters, the nearest pet trainer
+-- become the GPS goal (ns.GoToAmmoVendor, ns.GoToClassTrainer,
+-- ns.GoToPetTrainer in client.lua).
 local _, ns = ...
 local L = ns.L
 local unpack = unpack or table.unpack
@@ -13,8 +14,9 @@ local AMMO_ICONS = {"Interface\\Icons\\INV_Ammo_Arrow_02", "Interface\\Icons\\IN
     "Interface\\Icons\\INV_Ammo_Arrow_02"}
 local CLASS_CIRCLES = "Interface\\TargetingFrame\\UI-Classes-Circles"
 local TRAINER_FALLBACK = "Interface\\Icons\\INV_Misc_Book_11"
+local PET_ICON = "Interface\\Icons\\Ability_Hunter_BeastTraining"
 
-local holder, ammo, trainer
+local holder, ammo, trainer, pet
 
 local function public(value)
     if issecretvalue and issecretvalue(value) then return nil end
@@ -82,6 +84,7 @@ local function refresh()
     local _, class = UnitClass("player")
     class = public(class)
     ammo:SetShown(SHOOTERS[class] == true)
+    pet:SetShown(class == "HUNTER")
     ammo.Icon:SetTexture(AMMO_ICONS[ns.WeaponAmmo and ns.WeaponAmmo() or 3])
     local coords = class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
     if coords then
@@ -102,17 +105,21 @@ local function refresh()
     else
         trainer:SetPoint("TOPLEFT", holder, "TOPLEFT")
     end
+    pet:ClearAllPoints()
+    pet:SetPoint("TOPLEFT", trainer, "BOTTOMLEFT", 0, -GAP)
 end
 
 function ns.InitMapButtons()
     local map = WorldMapFrame
     if holder or not (map and map.ScrollContainer and map.HookScript) then return end
     holder = CreateFrame("Frame", "EZpexMapButtons", map)
-    holder:SetSize(SIZE, 2 * SIZE + GAP)
+    holder:SetSize(SIZE, 3 * SIZE + 2 * GAP)
     holder:SetScale(SCALE)
     ammo = button("EZpexMapAmmoButton", L.MAP_AMMO, function() ns.GoToAmmoVendor() end)
     ammo:SetPoint("TOPLEFT", holder, "TOPLEFT")
     trainer = button("EZpexMapTrainerButton", L.MAP_TRAINER, function() ns.GoToClassTrainer() end)
+    pet = button("EZpexMapPetButton", L.MAP_PET, function() ns.GoToPetTrainer() end)
+    pet.Icon:SetTexture(PET_ICON)
     map:HookScript("OnShow", refresh)
     if map:IsShown() then refresh() end
 end

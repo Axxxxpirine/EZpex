@@ -6,7 +6,7 @@ EZpex affiche l'objectif en cours sous la minicarte et calcule le **chemin prati
 
 ## Fonctions
 
-- **Suivi des quêtes** : à partir de la position du personnage, EZpex ordonne les objectifs et les rendus des quêtes déjà acceptées, en tenant compte des distances. Il peut enchaîner plusieurs zones. Deux réglages séparés limitent l'écart de niveau : au-dessus du personnage (+2 au départ) et en dessous (aucune limite au départ, de 0 à 15 niveaux) ; une quête prête à rendre compte toujours. Décocher une quête dans le suivi des objectifs (ou dans Questie) la retire du trajet, pour se concentrer sur les quêtes encore suivies ; si aucune quête n'est suivie, toutes comptent. EZpex n'a pas de guide de progression : il suit seulement les quêtes du journal.
+- **Suivi des quêtes** : à partir de la position du personnage, EZpex ordonne les objectifs et les rendus des quêtes déjà acceptées, en tenant compte des distances. Il peut enchaîner plusieurs zones. Deux réglages séparés limitent l'écart de niveau : au-dessus du personnage (+2 au départ) et en dessous (aucune limite au départ, de 0 à 15 niveaux) ; une quête prête à rendre compte toujours. Décocher une quête dans le suivi des objectifs (ou dans Questie) la retire du trajet, pour se concentrer sur les quêtes encore suivies ; si aucune quête n'est suivie, toutes comptent. Le jeu limite le nombre de quêtes suivies : la case « Inclure les quêtes non suivies » des réglages (décochée au départ) fait compter toutes les quêtes du journal, suivies ou non. EZpex n'a pas de guide de progression : il suit seulement les quêtes du journal.
 - **GPS manuel** : un Maj-clic sur la carte pose une destination, qui passe avant les quêtes. Le bouton « Reprendre les quêtes » ramène au plan normal.
 - **Tracé du trajet** sur la carte et la minicarte, avec six styles au choix : Liseré, Fil d'Ariane, Néon, Carte au trésor, Flèches et Fondu. Chaque style a sa propre marque de destination, dorée pour une quête et turquoise pour un point GPS.
 - **Flèche de direction** (optionnelle) : elle indique la direction à prendre en suivant le chemin et affiche la distance à pied jusqu'à l'arrivée. On la déplace en la glissant, et un clic droit la masque.
@@ -33,14 +33,17 @@ EZpex suit automatiquement la langue du client de jeu. Il gère 10 langues : ang
 | `/ezpex flèche` | Affiche ou masque la flèche de direction |
 | `/ezpex munitions` | Guide vers le marchand de munitions le plus proche |
 | `/ezpex classe` (ou `maître`) | Guide vers le maître de classe le plus proche |
+| `/ezpex familiers` | Guide un chasseur vers le maître des familiers le plus proche |
 
-Les mots anglais fonctionnent aussi, quelle que soit la langue du client : `resume`, `arrow`, `ammo`, `class`, `trainer`.
+Les mots anglais fonctionnent aussi, quelle que soit la langue du client : `resume`, `arrow`, `ammo`, `class`, `trainer`, `pet`.
 
 `/ezpex munitions` cherche, sur le continent du personnage et à vol d'oiseau, le marchand de son camp (ou neutre) le plus proche qui vend les munitions de son arme à distance : des flèches pour un arc ou une arbalète, des balles pour un fusil, l'un ou l'autre sans arme à feu ni arc. On peut forcer le type : `/ezpex munitions flèches` ou `/ezpex munitions balles` (`arrows`, `bullets`). Une ligne du chat donne le nom du marchand, sa zone, ses coordonnées et la distance, et le marchand devient la destination GPS, comme après un Maj-clic : tracé, flèche, puis retour aux quêtes à l'arrivée ou avec `/ezpex reprendre`. La liste des marchands (131) vient du Codex de Polestar, sans les marchands rares, ceux d'une instance ou ceux qui attendent une quête.
 
 `/ezpex classe` fonctionne de la même façon pour le maître de la classe du personnage, de son camp, le plus proche sur son continent. Les maîtres des zones de départ n'enseignent que jusqu'au niveau 6 : au-delà, EZpex préfère un autre maître du continent. La destination porte la hauteur du maître, pour que le trajet atteigne le bon étage dans une capitale. La liste (141 maîtres, un par ville et par classe) vient de Polestar (`Core/ClassTrainers.lua`).
 
-Les deux recherches ont aussi leur bouton sur la carte du monde, dans le coin en haut à gauche, sous les boutons qui s'y trouvent déjà : un clic fait la même chose que la commande. Le bouton des munitions montre une flèche ou une balle selon l'arme, et n'apparaît que pour les chasseurs, guerriers et voleurs. Celui du maître de classe porte l'icône de la classe.
+`/ezpex familiers` (ou `pet`) mène de la même façon au maître des familiers de son camp le plus proche, celui qui apprend de nouvelles techniques au familier du chasseur. La liste (18 maîtres, Classic et Forever) reprend celle que Questie montre aux chasseurs, avec les positions de QuestieDB.
+
+Ces recherches ont aussi leur bouton sur la carte du monde, dans le coin en haut à gauche, sous les boutons qui s'y trouvent déjà : un clic fait la même chose que la commande. Le bouton des munitions montre une flèche ou une balle selon l'arme, et n'apparaît que pour les chasseurs, guerriers et voleurs. Celui du maître de classe porte l'icône de la classe. Les chasseurs ont un troisième bouton, dessous, pour le maître des familiers.
 
 ## API pour les autres addons
 
@@ -152,5 +155,7 @@ lua spike/nav/glyph_test.lua /chemin/vers/build
 ## Licences
 
 L'addon assemblé inclut du code et des données de Polestar, sous GPL-3.0, avec leurs licences et crédits : `LICENSE` et `CREDITS.md` à la racine, `Nav/LICENSE` pour le terrain, `Lang/LICENSE-<langue>.txt` et `Lang/CREDITS-<langue>.md` pour les traductions.
+
+La liste des maîtres des familiers (`spike/nav/services_data.py`) reprend celle de Questie et les positions de QuestieDB, tous deux sous GPL-3.0.
 
 Le code d'EZpex est sous licence GNU GPL-3.0 (fichier `LICENSE`). Le dépôt ne contient pas les données de Polestar : l'assemblage les extrait d'une installation locale. Version publiée : [EZpex sur CurseForge](https://www.curseforge.com/wow/addons/ezpex).
