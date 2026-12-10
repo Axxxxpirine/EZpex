@@ -120,4 +120,18 @@ MenuUtil = {CreateContextMenu = function(owner, generator) opened = owner genera
 ns.ShowQuestMenu(quest, nil)
 assert(opened and made[1] == "title:Kobolds" and made[3] == ">Kobold : 3/10", table.concat(made, ","))
 
+-- Skip / resume (Reddit request, 10.12.2026).
+local skippedSet = {}
+ns.SkipQuest = function(id) skippedSet[id] = true end
+ns.UnskipQuest = function(id) skippedSet[id] = nil end
+ns.IsQuestSkipped = function(id) return skippedSet[id] == true end
+local withSkip = captions(ns.QuestMenuEntries(quest))
+assert(withSkip:find(L.MENU_SKIP, 1, true), "skip entry: " .. withSkip)
+for _, e in ipairs(ns.QuestMenuEntries(quest)) do if e.text == L.MENU_SKIP then e.run() end end
+assert(skippedSet[7], "skip entry skips the quest")
+local resumed = captions(ns.QuestMenuEntries(quest))
+assert(resumed:find(L.MENU_UNSKIP, 1, true) and not resumed:find(L.MENU_SKIP, 1, true), "skipped quest offers resume")
+for _, e in ipairs(ns.QuestMenuEntries(quest)) do if e.text == L.MENU_UNSKIP then e.run() end end
+assert(not skippedSet[7], "resume entry takes it back")
+
 io.write("Menu de quête : ordre de Questie, partage, guidage, carte, icônes, réduction, journal, lien, suivi, abandon, Wowhead, verrou, refus en combat\n")

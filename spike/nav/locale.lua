@@ -767,6 +767,103 @@ for code, strings in pairs(listTexts) do
     for key, text in pairs(strings) do T[code][key] = text end
 end
 
+-- Arrow size and text, skipped quests (arrow.lua, client.lua, tracker.lua).
+local skipTexts = {
+enUS = {
+    ARROW_SIZE = "Arrow size     %d%%", ARROW_TEXT = "Arrow text     %s",
+    ARROW_TEXT_full = "distance and step", ARROW_TEXT_distance = "distance only", ARROW_TEXT_none = "none",
+    ARROW_WHEEL = "Mouse wheel to resize it",
+    SKIP_TITLE = "Skip this quest", SKIP_TIP = "The route leaves it out until you resume it (right-click it in the tracker).",
+    SKIPPED = "“%s” skipped. Right-click it in the tracker to resume it.",
+    UNSKIPPED_ALL = "Skipped quests are back in the route.", NOTHING_TO_SKIP = "No quest step to skip.",
+    ALL_SKIPPED = "All remaining quests are skipped.", TS_SKIPPED = "(Skipped)",
+    MENU_SKIP = "Skip this quest", MENU_UNSKIP = "Resume this quest",
+},
+frFR = {
+    ARROW_SIZE = "Taille de la flèche     %d %%", ARROW_TEXT = "Texte de la flèche     %s",
+    ARROW_TEXT_full = "distance et étape", ARROW_TEXT_distance = "distance seule", ARROW_TEXT_none = "aucun",
+    ARROW_WHEEL = "Molette pour changer sa taille",
+    SKIP_TITLE = "Passer cette quête", SKIP_TIP = "La route la laisse de côté jusqu'à ce que vous la repreniez (clic droit dessus dans le suivi).",
+    SKIPPED = "« %s » passée. Clic droit dessus dans le suivi pour la reprendre.",
+    UNSKIPPED_ALL = "Les quêtes passées reviennent dans la route.", NOTHING_TO_SKIP = "Aucune étape de quête à passer.",
+    ALL_SKIPPED = "Toutes les quêtes restantes sont passées.", TS_SKIPPED = "(Passée)",
+    MENU_SKIP = "Passer cette quête", MENU_UNSKIP = "Reprendre cette quête",
+},
+deDE = {
+    ARROW_SIZE = "Pfeilgröße     %d %%", ARROW_TEXT = "Pfeiltext     %s",
+    ARROW_TEXT_full = "Entfernung und Schritt", ARROW_TEXT_distance = "nur Entfernung", ARROW_TEXT_none = "keiner",
+    ARROW_WHEEL = "Mausrad, um die Größe zu ändern",
+    SKIP_TITLE = "Diese Quest überspringen", SKIP_TIP = "Die Route lässt sie aus, bis du sie fortsetzt (Rechtsklick im Tracker).",
+    SKIPPED = "„%s“ übersprungen. Rechtsklick im Tracker, um sie fortzusetzen.",
+    UNSKIPPED_ALL = "Übersprungene Quests sind wieder in der Route.", NOTHING_TO_SKIP = "Kein Questschritt zum Überspringen.",
+    ALL_SKIPPED = "Alle verbleibenden Quests sind übersprungen.", TS_SKIPPED = "(Übersprungen)",
+    MENU_SKIP = "Diese Quest überspringen", MENU_UNSKIP = "Diese Quest fortsetzen",
+},
+esES = {
+    ARROW_SIZE = "Tamaño de la flecha     %d %%", ARROW_TEXT = "Texto de la flecha     %s",
+    ARROW_TEXT_full = "distancia y paso", ARROW_TEXT_distance = "solo distancia", ARROW_TEXT_none = "ninguno",
+    ARROW_WHEEL = "Rueda del ratón para cambiar su tamaño",
+    SKIP_TITLE = "Saltar esta misión", SKIP_TIP = "La ruta la deja de lado hasta que la reanudes (clic derecho en el rastreador).",
+    SKIPPED = "«%s» saltada. Clic derecho en el rastreador para reanudarla.",
+    UNSKIPPED_ALL = "Las misiones saltadas vuelven a la ruta.", NOTHING_TO_SKIP = "No hay paso de misión que saltar.",
+    ALL_SKIPPED = "Todas las misiones restantes están saltadas.", TS_SKIPPED = "(Saltada)",
+    MENU_SKIP = "Saltar esta misión", MENU_UNSKIP = "Reanudar esta misión",
+},
+ptBR = {
+    ARROW_SIZE = "Tamanho da seta     %d%%", ARROW_TEXT = "Texto da seta     %s",
+    ARROW_TEXT_full = "distância e etapa", ARROW_TEXT_distance = "só distância", ARROW_TEXT_none = "nenhum",
+    ARROW_WHEEL = "Roda do mouse para mudar o tamanho",
+    SKIP_TITLE = "Pular esta missão", SKIP_TIP = "A rota a deixa de lado até você retomá-la (clique direito no rastreador).",
+    SKIPPED = "“%s” pulada. Clique direito no rastreador para retomá-la.",
+    UNSKIPPED_ALL = "As missões puladas voltaram à rota.", NOTHING_TO_SKIP = "Nenhuma etapa de missão para pular.",
+    ALL_SKIPPED = "Todas as missões restantes foram puladas.", TS_SKIPPED = "(Pulada)",
+    MENU_SKIP = "Pular esta missão", MENU_UNSKIP = "Retomar esta missão",
+},
+ruRU = {
+    ARROW_SIZE = "Размер стрелки     %d%%", ARROW_TEXT = "Текст стрелки     %s",
+    ARROW_TEXT_full = "расстояние и шаг", ARROW_TEXT_distance = "только расстояние", ARROW_TEXT_none = "нет",
+    ARROW_WHEEL = "Колесо мыши меняет размер",
+    SKIP_TITLE = "Пропустить задание", SKIP_TIP = "Маршрут обходит его, пока вы его не вернёте (правый клик в списке заданий).",
+    SKIPPED = "«%s» пропущено. Правый клик в списке заданий, чтобы вернуть.",
+    UNSKIPPED_ALL = "Пропущенные задания снова в маршруте.", NOTHING_TO_SKIP = "Нет шага задания для пропуска.",
+    ALL_SKIPPED = "Все оставшиеся задания пропущены.", TS_SKIPPED = "(Пропущено)",
+    MENU_SKIP = "Пропустить задание", MENU_UNSKIP = "Вернуть задание",
+},
+koKR = {
+    ARROW_SIZE = "화살표 크기     %d%%", ARROW_TEXT = "화살표 글자     %s",
+    ARROW_TEXT_full = "거리와 단계", ARROW_TEXT_distance = "거리만", ARROW_TEXT_none = "없음",
+    ARROW_WHEEL = "마우스 휠로 크기 변경",
+    SKIP_TITLE = "이 퀘스트 건너뛰기", SKIP_TIP = "다시 재개할 때까지 경로에서 제외됩니다 (추적기에서 오른쪽 클릭).",
+    SKIPPED = "“%s” 건너뜀. 추적기에서 오른쪽 클릭하여 재개하세요.",
+    UNSKIPPED_ALL = "건너뛴 퀘스트가 경로에 다시 포함됩니다.", NOTHING_TO_SKIP = "건너뛸 퀘스트 단계가 없습니다.",
+    ALL_SKIPPED = "남은 퀘스트를 모두 건너뛰었습니다.", TS_SKIPPED = "(건너뜀)",
+    MENU_SKIP = "이 퀘스트 건너뛰기", MENU_UNSKIP = "이 퀘스트 재개",
+},
+zhCN = {
+    ARROW_SIZE = "箭头大小     %d%%", ARROW_TEXT = "箭头文字     %s",
+    ARROW_TEXT_full = "距离和步骤", ARROW_TEXT_distance = "仅距离", ARROW_TEXT_none = "无",
+    ARROW_WHEEL = "鼠标滚轮调整大小",
+    SKIP_TITLE = "跳过此任务", SKIP_TIP = "路线会忽略它，直到你恢复它（在追踪器中右键点击）。",
+    SKIPPED = "已跳过“%s”。在追踪器中右键点击可恢复。",
+    UNSKIPPED_ALL = "跳过的任务已重新加入路线。", NOTHING_TO_SKIP = "没有可跳过的任务步骤。",
+    ALL_SKIPPED = "剩余任务均已跳过。", TS_SKIPPED = "（已跳过）",
+    MENU_SKIP = "跳过此任务", MENU_UNSKIP = "恢复此任务",
+},
+zhTW = {
+    ARROW_SIZE = "箭頭大小     %d%%", ARROW_TEXT = "箭頭文字     %s",
+    ARROW_TEXT_full = "距離和步驟", ARROW_TEXT_distance = "僅距離", ARROW_TEXT_none = "無",
+    ARROW_WHEEL = "滑鼠滾輪調整大小",
+    SKIP_TITLE = "跳過此任務", SKIP_TIP = "路線會忽略它，直到你恢復它（在追蹤器中右鍵點擊）。",
+    SKIPPED = "已跳過「%s」。在追蹤器中右鍵點擊可恢復。",
+    UNSKIPPED_ALL = "跳過的任務已重新加入路線。", NOTHING_TO_SKIP = "沒有可跳過的任務步驟。",
+    ALL_SKIPPED = "剩餘任務均已跳過。", TS_SKIPPED = "（已跳過）",
+    MENU_SKIP = "跳過此任務", MENU_UNSKIP = "恢復此任務",
+},
+}
+for code, strings in pairs(skipTexts) do
+    for key, text in pairs(strings) do T[code][key] = text end
+end
+
 local locale = GetLocale and GetLocale() or "enUS"
 if locale == "enGB" then locale = "enUS" end
 if not T[locale] then locale = "enUS" end

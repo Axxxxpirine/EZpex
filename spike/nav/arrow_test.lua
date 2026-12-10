@@ -142,4 +142,34 @@ frame.scripts.OnDragStop()
 assert(near(options.arrowPosition.x, .3) and near(options.arrowPosition.y, .75), "drag remembers the position")
 frame.scripts.OnMouseUp(frame, "RightButton")
 assert(hidden, "right-click turns the arrow off")
-print("Arrow: bearing along bends, walking distance, arrival, colour, drag and right-click")
+
+-- Size and text (Reddit request, 10.12.2026): settings and mouse wheel.
+function frame:SetScale(v) self.scale = v end
+function frame:SetHeight(v) self.height = v end
+local refreshed = 0
+ns.RefreshOptions = function() refreshed = refreshed + 1 end
+ns.ChangeArrowScale(2)
+assert(near(options.arrowScale, 1.2) and near(frame.scale, 1.2) and refreshed == 1, "+ grows the arrow by 10 %")
+frame.scripts.OnMouseWheel(frame, -1)
+assert(near(options.arrowScale, 1.1), "wheel down shrinks it")
+for _ = 1, 30 do ns.ChangeArrowScale(1) end
+assert(near(options.arrowScale, 2), "capped at 200 %")
+for _ = 1, 30 do ns.ChangeArrowScale(-1) end
+assert(near(options.arrowScale, .5), "floored at 50 %")
+assert(ns.ArrowScale(nil) == 1 and ns.ArrowScale("x") == 1 and near(ns.ArrowScale(1.23), 1.2), "saved value is cleaned")
+options.arrowScale = 2
+frame.scripts.OnDragStop()
+assert(near(options.arrowPosition.x, .6) and near(options.arrowPosition.y, 1), "a scaled frame saves its true centre")
+options.arrowScale = 1
+ns.UpdateArrow(walk, "Rendre la quête", .2)
+assert(options.arrowText == nil and distance.shown and caption.shown, "distance and step by default")
+ns.ChangeArrowText(1)
+assert(options.arrowText == "distance" and distance.shown and not caption.shown and frame.height == 76, "distance only")
+ns.ChangeArrowText(1)
+assert(options.arrowText == "none" and not distance.shown and not caption.shown and frame.height == 56, "no text")
+ns.ChangeArrowText(1)
+assert(options.arrowText == "full" and distance.shown and caption.shown and frame.height == 96, "back to full")
+ns.ChangeArrowText(-1)
+assert(options.arrowText == "none", "< goes backwards")
+assert(ns.ArrowTextMode("bogus") == "full", "unknown mode falls back to full")
+print("Arrow: bearing along bends, walking distance, arrival, colour, drag, right-click, size and text")

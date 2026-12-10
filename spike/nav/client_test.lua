@@ -148,4 +148,33 @@ assert(state.hud.title=="Aller chasser")
 position.x,position.y=500,500
 scripts.OnUpdate(nil,3)
 assert(state.hud.title==delivery.title,"walking into town must pick up a ready hand-in without a journal event")
-print("OK: login, journal, HUD, same destination, manual priority, quest resumption, settings")
+-- Skip the current quest (Reddit, 10.12.2026): the step's button, the
+-- tracker list mark, all skipped, then "Resume quests" brings them back.
+local seenSkip
+ns.JournalPlan=function(pos,gap,below,focus,all,skipped)
+    seenSkip=skipped
+    if skipped and skipped[5] then return {},ns.L.ALL_SKIPPED end
+    return {entry("Aller chasser",a)}
+end
+position.x,position.y=0,0
+scripts.OnEvent(nil,"QUEST_LOG_UPDATE")
+scripts.OnUpdate(nil,1)
+assert(state.hud.canSkip and not state.hud.allSkipped,"a quest step can be skipped")
+realPrint=print
+local said
+print=function(text) said=text end
+SlashCmdList.EZPEX("passer")
+print=realPrint
+assert(EZpexCharacter.skippedQuests[5] and seenSkip and seenSkip[5],"skip sends the quest to the planner")
+assert(said and said:find("passée",1,true),"skip is announced: "..tostring(said))
+assert(state.hud.allSkipped and not state.hud.canSkip and state.hud.skipped[5],"all skipped: resume shown")
+assert(ns.IsQuestSkipped(5))
+print=function() end
+ns.ResumeAll()
+print=realPrint
+assert(EZpexCharacter.skippedQuests==nil and state.hud.title=="Aller chasser" and not state.hud.allSkipped,"resume takes them back")
+ns.SkipQuest(5)
+ns.FocusQuest(5)
+assert(not ns.IsQuestSkipped(5) and EZpexCharacter.focusQuest==5,"guiding to a skipped quest takes it back")
+ns.FocusQuest(nil)
+print("OK: login, journal, HUD, same destination, manual priority, quest resumption, settings, skip")

@@ -192,6 +192,11 @@ function ns.QuestMenuEntries(quest)
     if #objectives > 0 then entries[#entries + 1] = {text = L.MENU_OBJECTIVES, submenu = objectives} end
     if actions.CanShare(quest) then entries[#entries + 1] = {text = L.MENU_SHARE, run = function() actions.Share(quest) end} end
     entries[#entries + 1] = {text = db.focusQuest == quest.id and L.MENU_UNFOCUS or L.MENU_FOCUS, run = function() actions.Guide(quest) end}
+    if ns.IsQuestSkipped and ns.IsQuestSkipped(quest.id) then
+        entries[#entries + 1] = {text = L.MENU_UNSKIP, run = function() ns.UnskipQuest(quest.id) end}
+    elseif ns.SkipQuest then
+        entries[#entries + 1] = {text = L.MENU_SKIP, run = function() ns.SkipQuest(quest.id) end}
+    end
     entries[#entries + 1] = {text = L.MENU_MAP, run = function() actions.ShowOnMap(quest) end}
     if db.mobIcons then
         local hidden = type(db.hiddenIcons) == "table" and db.hiddenIcons[quest.id]

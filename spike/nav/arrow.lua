@@ -11,6 +11,19 @@ local TWO_PI = 2 * pi
 local LOOKAHEAD, ARRIVED = 40, 4      -- yards
 local BEHIND_SKIP = 15                -- yards, see scan
 local AHEAD, BEHIND = {.36, .93, 1}, {1, .62, .25}
+-- Size (whole arrow, text included) and the text shown under it, per character.
+local SCALE_MIN, SCALE_MAX, SCALE_STEP = .5, 2, .1
+local TEXT_MODES = {"full", "distance", "none"}
+local HEIGHTS = {full = 96, distance = 76, none = 56}
+
+function ns.ArrowScale(value)
+    value = tonumber(value) or 1
+    value = floor(value / SCALE_STEP + .5) * SCALE_STEP
+    return max(SCALE_MIN, min(SCALE_MAX, value))
+end
+function ns.ArrowTextMode(value)
+    return HEIGHTS[value] and value or "full"
+end
 
 local frame, arrow, distance, caption
 local aimX, aimY, remaining, scanned, age = nil, nil, 0, nil, 0
@@ -96,15 +109,50 @@ end
 ns.ArrowScan, ns.ARROW_ARRIVED = scan, ARRIVED
 ns.ArrowColors = {ahead = AHEAD, behind = BEHIND}
 
+-- Offsets of a scaled frame count in its own units: divide by the scale so
+-- the saved centre stays put whatever the size.
 local function place(position)
+    local scale = ns.ArrowScale(ns.Options().arrowScale)
     frame:ClearAllPoints()
     if type(position) == "table" and type(position.x) == "number" and type(position.y) == "number"
         and position.x >= 0 and position.x <= 1 and position.y >= 0 and position.y <= 1 then
         frame:SetPoint("CENTER", UIParent, "BOTTOMLEFT",
-            position.x * UIParent:GetWidth(), position.y * UIParent:GetHeight())
+            position.x * UIParent:GetWidth() / scale, position.y * UIParent:GetHeight() / scale)
     else
-        frame:SetPoint("TOP", UIParent, "TOP", 0, -110)
+        frame:SetPoint("TOP", UIParent, "TOP", 0, -110 / scale)
     end
+end
+
+local function applyStyle()
+    if not frame then return end
+    local db = ns.Options()
+    local mode = ns.ArrowTextMode(db.arrowText)
+    frame:SetScale(ns.ArrowScale(db.arrowScale))
+    frame:SetHeight(HEIGHTS[mode])
+    if mode == "none" then distance:Hide() else distance:Show() end
+    if mode == "full" then caption:Show() else caption:Hide() end
+    place(db.arrowPosition)
+end
+ns.ApplyArrowStyle = applyStyle
+
+local function refreshOptions()
+    if ns.RefreshOptions then ns.RefreshOptions() end
+end
+-- Settings panel (- and +) and the mouse wheel over the arrow.
+function ns.ChangeArrowScale(delta)
+    local db = ns.Options()
+    db.arrowScale = ns.ArrowScale(ns.ArrowScale(db.arrowScale) + delta * SCALE_STEP)
+    applyStyle()
+    refreshOptions()
+end
+-- Settings panel (< and >): distance and step, distance only, no text.
+function ns.ChangeArrowText(delta)
+    local db = ns.Options()
+    local mode, index = ns.ArrowTextMode(db.arrowText), 1
+    for i = 1, #TEXT_MODES do if TEXT_MODES[i] == mode then index = i end end
+    db.arrowText = TEXT_MODES[(index - 1 + delta) % #TEXT_MODES + 1]
+    applyStyle()
+    refreshOptions()
 end
 
 local function build()
@@ -114,7 +162,6 @@ local function build()
     frame:SetClampedToScreen(true)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
-    place(ns.Options().arrowPosition)
     frame:SetScript("OnDragStart", function()
         GameTooltip:Hide()
         frame:StartMoving()
@@ -123,6 +170,8 @@ local function build()
         frame:StopMovingOrSizing()
         local x, y = frame:GetCenter()
         local width, height = UIParent:GetWidth(), UIParent:GetHeight()
+        local scale = ns.ArrowScale(ns.Options().arrowScale)
+        if x and y then x, y = x * scale, y * scale end
         if x and y and width > 0 and height > 0 then
             local position = {x = max(0, min(1, x / width)), y = max(0, min(1, y / height))}
             ns.Options().arrowPosition = position
@@ -132,11 +181,16 @@ local function build()
     frame:SetScript("OnMouseUp", function(_, button)
         if button == "RightButton" then ns.SetArrow(false) end
     end)
+    if frame.EnableMouseWheel then frame:EnableMouseWheel(true) end
+    frame:SetScript("OnMouseWheel", function(_, delta)
+        ns.ChangeArrowScale(delta > 0 and 1 or -1)
+    end)
     frame:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
         GameTooltip:SetText(ns.L.ARROW_TITLE)
         GameTooltip:AddLine(ns.L.ARROW_DISTANCE, 1, 1, 1)
         GameTooltip:AddLine(ns.L.ARROW_DRAG, .85, .77, .55)
+        GameTooltip:AddLine(ns.L.ARROW_WHEEL, .85, .77, .55)
         GameTooltip:AddLine(ns.L.ARROW_HIDE, .85, .77, .55)
         GameTooltip:Show()
     end)
@@ -155,6 +209,7 @@ local function build()
     caption:SetTextColor(.95, .89, .74)
     frameShown, arrowShown = true, true
     lastCaption, lastMeters, lastArrived = nil, nil, nil
+    applyStyle()
 end
 
 -- Called on every frame; walk is nil while the arrow is switched off.

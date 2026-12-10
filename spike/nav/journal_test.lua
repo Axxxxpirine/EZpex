@@ -239,6 +239,14 @@ route = ns.JournalPlan({map=0,x=0,y=0},2)
 assert(#route == 2 and route[1].questID == tube and route[2].questID == tube, "only the tracked tube")
 watched = {}
 assert(#ns.JournalPlan({map=0,x=0,y=0},2) == 6, "no tracked quest: every held quest counts")
+-- Reddit, 10.12.2026: a skipped quest leaves the route, objectives and
+-- hand-in, unless it is the focused one; all skipped says so.
+route = ns.JournalPlan({map=0,x=0,y=0},2,nil,nil,nil,{[totem] = true})
+assert(#route == 4 and countQuest(route, totem) == 0, "a skipped quest must leave the route")
+route = ns.JournalPlan({map=0,x=0,y=0},2,nil,totem,nil,{[totem] = true})
+assert(#route == 2 and countQuest(route, totem) == 2, "the focused quest wins over skip")
+route, why = ns.JournalPlan({map=0,x=0,y=0},2,nil,nil,nil,{[totem] = true, [juice] = true, [tube] = true, [book] = true})
+assert(#route == 0 and why == ns.L.ALL_SKIPPED, "every quest skipped: " .. tostring(why))
 -- Prefix name collision: "Loup" must not steal "Loup gris" (by ID or by name).
 local wolfQ = 700020
 npc(800020, 100, 0); npc(800021, 500, 0); npc(800022, 0, 0)

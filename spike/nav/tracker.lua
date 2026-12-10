@@ -3,8 +3,9 @@
 local _, ns = ...
 local L = ns.L
 local tracker, header, subtitle, currentNote
-local resumeButton, minimapButton, events
+local resumeButton, skipButton, minimapButton, events
 local panel, gapText, belowText, hearth, allCheck, arrowCheck, mobCheck, platesCheck, themeText
+local arrowSizeText, arrowTextText
 local lastModel, lastStyle, hovered, fadeAlpha
 local inCombat, inInstance = false, false
 local rows, scroll, scrollMax = {}, 0, 0
@@ -325,6 +326,7 @@ local function buildRows(model, s)
                 local small = folded[quest.id] or (s.collapseCompleted and quest.complete)
                 if quest.failed then text = text .. " |cffff3333" .. L.TS_FAILED .. "|r"
                 elseif quest.complete then text = text .. " |cff28ff28" .. L.TS_COMPLETE .. "|r" end
+                if model.skipped and model.skipped[quest.id] then text = text .. " |cff999999" .. L.TS_SKIPPED .. "|r" end
                 if quest.id == model.currentQuest then text = pin(255, 209, 0, s.sizeQuest + 2) .. text
                 elseif quest.id == model.focus then text = pin(64, 224, 208, s.sizeQuest + 2) .. text end
                 local r, g, b = ns.DifficultyColor(quest.level)
@@ -374,8 +376,9 @@ local function render()
     setFont(subtitle, s.fontHeader, s.sizeHeader, s.outline)
 
     local gps = model.mode == L.MODE_GPS
+    local resume = gps or model.allSkipped == true
     local list, info = buildRows(model, s)
-    resumeButton:SetShown(gps)
+    resumeButton:SetShown(resume)
     local caption = "EZpex"
     if model.mode then caption = caption .. " · " .. model.mode
     elseif info.count > 0 then caption = ("%s   %d/%d"):format(caption, info.count, 20) end
@@ -388,13 +391,16 @@ local function render()
     -- Lines that fit under the height limit, from the scroll position.
     local limit = UIParent:GetHeight() * s.heightRatio / 100 - 2 * PAD - (showHeader and headerHeight or 0)
     local heights = {}
-    local empty = #list == 0 and not gps and not s.alwaysShow
+    local empty = #list == 0 and not resume and not s.alwaysShow
     if folded then list = {} end
     for i = 1, #list do
         local entry, r = list[i], row(i)
         local part = entry.part or "Objective"
         setFont(r.text, s["font" .. part], s["size" .. part], s.outline)
-        r.text:SetWidth(inner - entry.x)
+        -- The step leaves room on its right for the skip button.
+        local room = inner - entry.x
+        if entry.kind == "step" and model.canSkip then room = room - (s.sizeObjective + 6) end
+        r.text:SetWidth(room)
         r.text:SetText(entry.text or "")
         r.text:SetTextColor(entry.r, entry.g, entry.b)
         heights[i] = (r.text.GetStringHeight and r.text:GetStringHeight() or 12) + s.padding
@@ -439,9 +445,19 @@ local function render()
         end
     end
     for i = #list + 1, #rows do rows[i]:Hide() end
+    local stepRow = list[1] and list[1].kind == "step" and rows[1] or nil
+    if stepRow and model.canSkip then
+        local size = s.sizeObjective + 4
+        skipButton:SetSize(size, size)
+        skipButton:ClearAllPoints()
+        skipButton:SetPoint("TOPRIGHT", stepRow, "TOPRIGHT", 2, 1)
+        skipButton:Show()
+    else
+        skipButton:Hide()
+    end
     top = top + height
     if showHeader then
-        local room = gps and inner - 130 or inner
+        local room = resume and inner - 130 or inner
         header:SetSize(room, headerHeight)
         if s.headerBottom then
             header:SetPoint("TOPLEFT", PAD, -top)
@@ -580,8 +596,24 @@ local function build()
     resumeButton:SetSize(126, 19)
     resumeButton:SetPoint("TOPRIGHT", tracker, "TOPRIGHT", -PAD + 2, -PAD + 1)
     resumeButton:SetText(L.RESUME)
-    resumeButton:SetScript("OnClick", ns.ResumeQuests)
+    resumeButton:SetScript("OnClick", function() ns.ResumeAll() end)
     if resumeButton.SetFrameLevel and header.GetFrameLevel then resumeButton:SetFrameLevel((header:GetFrameLevel() or 1) + 2) end
+    -- Skip the quest of the current step (the route moves on to the next one).
+    skipButton = CreateFrame("Button", "EZpexSkipButton", tracker)
+    skipButton:SetSize(16, 16)
+    skipButton:SetNormalTexture("Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up")
+    skipButton:SetPushedTexture("Interface\\Buttons\\UI-SpellbookIcon-NextPage-Down")
+    skipButton:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    skipButton:SetScript("OnClick", function() ns.SkipQuest() end)
+    skipButton:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(L.SKIP_TITLE)
+        GameTooltip:AddLine(L.SKIP_TIP, .85, .77, .55, true)
+        GameTooltip:Show()
+    end)
+    skipButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    if skipButton.SetFrameLevel and header.GetFrameLevel then skipButton:SetFrameLevel((header:GetFrameLevel() or 1) + 3) end
+    skipButton:Hide()
     tracker:SetScript("OnUpdate", onUpdate)
     events = CreateFrame("Frame")
     for _, event in ipairs({"PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD",
@@ -621,6 +653,10 @@ function ns.RefreshOptions()
     hearth:SetChecked(db.hearth)
     allCheck:SetChecked(db.allQuests)
     arrowCheck:SetChecked(db.arrow)
+    local scale = ns.ArrowScale and ns.ArrowScale(db.arrowScale) or 1
+    local mode = ns.ArrowTextMode and ns.ArrowTextMode(db.arrowText) or "full"
+    arrowSizeText:SetText(L.ARROW_SIZE:format(math.floor(scale * 100 + .5)))
+    arrowTextText:SetText(L.ARROW_TEXT:format(L["ARROW_TEXT_" .. mode]))
     mobCheck:SetChecked(db.mobIcons)
     platesCheck:SetChecked(db.alwaysPlates)
     platesCheck:SetEnabled(db.mobIcons)
@@ -630,7 +666,7 @@ end
 
 local function makePanel()
     panel = CreateFrame("Frame", "EZpexOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    panel:SetSize(354, 316)
+    panel:SetSize(354, 368)
     panel:SetPoint("CENTER")
     panel:SetFrameStrata("DIALOG")
     panel:EnableMouse(true)
@@ -673,9 +709,17 @@ local function makePanel()
     arrowLabel:SetText(L.ARROW_OPTION)
     arrowCheck:SetHitRectInsets(0,-212,0,0)
     arrowCheck:SetScript("OnClick",function() ns.SetArrow(arrowCheck:GetChecked() and true or false) end)
+    arrowSizeText=label(panel,"GameFontHighlight",204)
+    arrowSizeText:SetPoint("TOPLEFT",46,-182)
+    button(panel,"-",31,256,-176,function() ns.ChangeArrowScale(-1) end)
+    button(panel,"+",31,295,-176,function() ns.ChangeArrowScale(1) end)
+    arrowTextText=label(panel,"GameFontHighlight",204)
+    arrowTextText:SetPoint("TOPLEFT",46,-208)
+    button(panel,"<",31,256,-202,function() ns.ChangeArrowText(-1) end)
+    button(panel,">",31,295,-202,function() ns.ChangeArrowText(1) end)
     mobCheck=CreateFrame("CheckButton",nil,panel,"UICheckButtonTemplate")
     mobCheck:SetSize(24,24)
-    mobCheck:SetPoint("TOPLEFT",21,-176)
+    mobCheck:SetPoint("TOPLEFT",21,-228)
     local mobLabel=label(mobCheck,"GameFontHighlight",248)
     mobLabel:SetPoint("LEFT",mobCheck,"RIGHT",4,0)
     mobLabel:SetText(L.MOB_ICONS)
@@ -684,16 +728,16 @@ local function makePanel()
     themeText=label(panel,"GameFontHighlight",224)
     platesCheck=CreateFrame("CheckButton",nil,panel,"UICheckButtonTemplate")
     platesCheck:SetSize(24,24)
-    platesCheck:SetPoint("TOPLEFT",41,-202)
+    platesCheck:SetPoint("TOPLEFT",41,-254)
     platesCheck.label=label(platesCheck,"GameFontHighlight",228)
     platesCheck.label:SetPoint("LEFT",platesCheck,"RIGHT",4,0)
     platesCheck.label:SetText(L.PLATES_ALWAYS)
     platesCheck:SetHitRectInsets(0,-192,0,0)
     platesCheck:SetScript("OnClick",function() ns.SetAlwaysPlates(platesCheck:GetChecked() and true or false) end)
-    themeText:SetPoint("TOPLEFT",24,-243)
-    button(panel,"<",31,256,-237,function() ns.ChangeRouteTheme(-1) end)
-    button(panel,">",31,295,-237,function() ns.ChangeRouteTheme(1) end)
-    button(panel,L.TRACKER_STYLE,180,21,-272,function() if ns.ToggleTrackerOptions then ns.ToggleTrackerOptions() end end)
+    themeText:SetPoint("TOPLEFT",24,-295)
+    button(panel,"<",31,256,-289,function() ns.ChangeRouteTheme(-1) end)
+    button(panel,">",31,295,-289,function() ns.ChangeRouteTheme(1) end)
+    button(panel,L.TRACKER_STYLE,180,21,-324,function() if ns.ToggleTrackerOptions then ns.ToggleTrackerOptions() end end)
     panel:Hide()
 end
 function ns.ToggleOptions()

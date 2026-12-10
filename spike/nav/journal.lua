@@ -683,7 +683,9 @@ end
 -- focus: a quest ID chosen in the tracker ("Guide to this quest"); while it is
 -- in the log, only that quest counts. all: every held quest counts, tracked or
 -- not (the client caps the tracked quests: past it, the rest cannot be checked).
-function ns.JournalPlan(player, gap, below, focus, all)
+-- skipped: {[questID] = true} for the quests the player skipped ("Skip this
+-- quest"); they stay out of the route until resumed, unless focused.
+function ns.JournalPlan(player, gap, below, focus, all, skipped)
     loadNames()
     local api = C_QuestLog
     if not (api and api.GetNumQuestLogEntries and api.GetInfo) then
@@ -709,16 +711,19 @@ function ns.JournalPlan(player, gap, below, focus, all)
             entries[nEntries] = {info = info, id = id, watched = watched}
         end
     end
-    local deferred = 0
+    local deferred, passed = 0, 0
     local focused = focus and seen[focus]
+    skipped = type(skipped) == "table" and skipped or {}
     for i = 1, nEntries do
         local entry = entries[i]
         if (focused and entry.id == focus) or (not focused and (all or not anyWatched or entry.watched)) then
-            if not questActions(ctx, entry.info, entry.id) then deferred = deferred + 1 end
+            if skipped[entry.id] and not (focused and entry.id == focus) then passed = passed + 1
+            elseif not questActions(ctx, entry.info, entry.id) then deferred = deferred + 1 end
         end
     end
     if #ctx.steps == 0 then
-        return {}, deferred > 0 and L.OUT_OF_RANGE or L.NO_ACTIVE
+        if deferred > 0 then return {}, L.OUT_OF_RANGE end
+        return {}, passed > 0 and L.ALL_SKIPPED or L.NO_ACTIVE
     end
     local localStops, otherStops, readyPoints = {}, {}, {}
     for i = 1, #ctx.steps do
@@ -755,7 +760,7 @@ end
 -- /ezpex diag: what the client reports for each held quest, what EZpex
 -- concludes from it, and the resulting order of stops. Kept in the saved
 -- variables so a bug seen in game can be read back after a /reload.
-function ns.JournalDiagnostics(player, gap, below, all)
+function ns.JournalDiagnostics(player, gap, below, all, skipped)
     loadNames()
     local api = C_QuestLog
     local out = {time = read(date, "%Y-%m-%d %H:%M:%S"), level = read(UnitLevel, "player"), gap = gap, below = below, quests = {},
@@ -795,7 +800,9 @@ function ns.JournalDiagnostics(player, gap, below, all)
         end
     end
     out.route = {}
-    for i, s in ipairs(ns.JournalPlan(player, gap, below, nil, all)) do
+    out.skipped = {}
+    for id in pairs(type(skipped) == "table" and skipped or {}) do out.skipped[#out.skipped + 1] = id end
+    for i, s in ipairs(ns.JournalPlan(player, gap, below, nil, all, skipped)) do
         out.route[i] = {kind = s.kind, quest = s.questID, title = s.title, ready = s.readyToTurnIn,
             localTurnIn = s.localTurnIn, x = s.point and s.point.x, y = s.point and s.point.y}
     end

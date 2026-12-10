@@ -283,6 +283,25 @@ s.level, s.fontQuest, s.sizeQuest, s.outline = true, "friz", 10, ""
 -- GPS: the label alone, then the travel line, the quests under it.
 ns.UpdateTracker({quests = log(), title = "Aller au point marqué", mode = L.MODE_GPS, detail = "Prendre le bateau"})
 assert(texts():find("^Aller au point marqué / Prendre le bateau / Duskwood"), texts())
+-- Skip (Reddit, 10.12.2026): a button beside the step, skipped quests marked,
+-- "Resume quests" when they are all skipped.
+local skip, resume
+for _, f in ipairs(frames) do
+    if rawget(f, "name") == "EZpexSkipButton" then skip = f end
+    if rawget(f, "name") == "EZpexResumeButton" then resume = f end
+end
+assert(skip and not skip.shown, "no skip button in GPS mode")
+local skipped
+ns.SkipQuest = function() skipped = true end
+model.canSkip, model.skipped = true, {[2] = true}
+ns.UpdateTracker(model)
+assert(skip.shown and not resume.shown, "skip button beside a quest step")
+skip.scripts.OnClick(skip)
+assert(skipped, "the button skips the quest")
+assert(texts():find("|cff999999(Passée)|r", 1, true), texts())
+ns.UpdateTracker({quests = log(), title = L.ALL_SKIPPED, allSkipped = true, skipped = {1, 2, 4}})
+assert(resume.shown and not skip.shown, "all skipped: resume button")
+model.canSkip, model.skipped = nil, nil
 ns.UpdateTracker(model)
 
 -- Collapse by right-click on the header; header hidden: the tracker is the handle.

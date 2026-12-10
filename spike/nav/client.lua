@@ -207,6 +207,9 @@ local function updateTracker()
     ns.UpdateTracker({
         quests = questList, focus = db and db.focusQuest, acceptOrder = db and db.acceptOrder,
         currentQuest = step and step.questID,
+        -- Skipped quests: marked in the list; the step's skip button; resume when all are skipped.
+        skipped = db and db.skippedQuests, canSkip = step and step.questID ~= nil or nil,
+        allSkipped = not manual and not current and emptyMessage == L.ALL_SKIPPED or nil,
         mode = manual and L.MODE_GPS or nil,
         title = manual and (manual.label or L.GO_MARKED) or (current and current.title) or emptyMessage or L.NO_QUEST_LOG,
         detail = text, nextTitle = nextTitle, note = step and step.note or nil,
@@ -288,7 +291,7 @@ local function refreshList(pos)
     if questList and #questList > 0 then
         local held = {}
         for i = 1, #questList do held[questList[i].id] = true end
-        for _, key in ipairs({"acceptOrder", "hiddenIcons", "collapsedQuests"}) do
+        for _, key in ipairs({"acceptOrder", "hiddenIcons", "collapsedQuests", "skippedQuests"}) do
             if type(db[key]) == "table" then
                 for id in pairs(db[key]) do if not held[id] then db[key][id] = nil end end
             end
@@ -307,7 +310,7 @@ local function refreshPlan(force, pos)
     if pos == nil then pos = playerPosition() end
     refreshList(pos)
     local steps, message
-    steps, message, readyPoints = ns.JournalPlan(pos, db.gap, db.gapBelow, db.focusQuest, db.allQuests)
+    steps, message, readyPoints = ns.JournalPlan(pos, db.gap, db.gapBelow, db.focusQuest, db.allQuests, db.skippedQuests)
     current, following, emptyMessage = steps and steps[1], steps and steps[2], message
     refreshTravel(force, pos)
     if db.mobIcons and ns.SetQuestTargets then ns.SetQuestTargets(ns.QuestTargets(db.hiddenIcons)) end
@@ -318,7 +321,34 @@ end
 -- Tracker menu: guide to one quest only, or to all again (id nil or the same).
 function ns.FocusQuest(id)
     db.focusQuest = (id and id ~= db.focusQuest) and id or nil
+    -- Guiding to a skipped quest takes it back.
+    if db.focusQuest and type(db.skippedQuests) == "table" then db.skippedQuests[db.focusQuest] = nil end
     refreshPlan(true)
+end
+-- Skip a quest (the current step's when id is nil): the route leaves it out,
+-- objectives and hand-in, until it is resumed or leaves the log.
+function ns.SkipQuest(id)
+    if not db then return end
+    local step = not manual and current or nil
+    id = id or (step and step.questID)
+    if type(id) ~= "number" then return notice(L.NOTHING_TO_SKIP) end
+    local title = step and step.questID == id and step.quest or nil
+    if not title then
+        for _, q in ipairs(questList or {}) do if q.id == id then title = q.title end end
+    end
+    db.skippedQuests = type(db.skippedQuests) == "table" and db.skippedQuests or {}
+    db.skippedQuests[id] = true
+    if db.focusQuest == id then db.focusQuest = nil end
+    notice(L.SKIPPED:format(title or L.QUEST_N:format(id)))
+    refreshPlan(true)
+end
+function ns.UnskipQuest(id)
+    if not db or type(db.skippedQuests) ~= "table" or not db.skippedQuests[id] then return end
+    db.skippedQuests[id] = nil
+    refreshPlan(true)
+end
+function ns.IsQuestSkipped(id)
+    return db ~= nil and type(db.skippedQuests) == "table" and db.skippedQuests[id] == true
 end
 function ns.RefreshQuestList()
     if db then refreshPlan(false) end
@@ -392,6 +422,16 @@ function ns.ResumeQuests()
     if not manual then return end
     manual = nil
     refreshPlan(true)
+end
+-- "Resume quests" (button, /ezpex reprendre): leave the GPS detour, otherwise
+-- take back every skipped quest.
+function ns.ResumeAll()
+    if manual then return ns.ResumeQuests() end
+    if db and type(db.skippedQuests) == "table" and next(db.skippedQuests) then
+        db.skippedQuests = nil
+        notice(L.UNSKIPPED_ALL)
+        refreshPlan(true)
+    end
 end
 
 local function onMapClick(canvas, button)
@@ -524,6 +564,9 @@ driver:SetScript("OnEvent", function(_, event, ...)
         db.hearth = db.hearth == true
         db.allQuests = db.allQuests == true
         db.arrow = db.arrow == true
+        if ns.ArrowScale then db.arrowScale = ns.ArrowScale(db.arrowScale) end
+        if ns.ArrowTextMode then db.arrowText = ns.ArrowTextMode(db.arrowText) end
+        if type(db.skippedQuests) ~= "table" then db.skippedQuests = nil end
         db.mobIcons = db.mobIcons ~= false
         db.alwaysPlates = db.alwaysPlates ~= false
         if type(db.plateShowAllBefore) ~= "string" then db.plateShowAllBefore = nil end
@@ -616,7 +659,8 @@ local function command(input)
     local cmd = (input or ""):lower():match("^%s*(.-)%s*$")
     local verb, rest = cmd:match("^(%S*)%s*(.-)$")
     -- French and English words work on every client.
-    if cmd == "reprendre" or cmd == "resume" then ns.ResumeQuests()
+    if cmd == "reprendre" or cmd == "resume" then ns.ResumeAll()
+    elseif cmd == "passer" or cmd == "skip" then ns.SkipQuest()
     elseif cmd == "fleche" or cmd == "flèche" or cmd == "arrow" then ns.SetArrow(not db.arrow)
     elseif verb == "munitions" or verb == "ammo" then ns.GoToAmmoVendor(rest)
     elseif cmd == "classe" or cmd == "class" or cmd == "maitre" or cmd == "maître" or cmd == "trainer" then
@@ -631,7 +675,7 @@ local function command(input)
         local now = read(GetTime)
         local shown = current and {title = current.title, quest = current.questID, kind = current.kind,
             ready = current.readyToTurnIn} or nil
-        db.diag = ns.JournalDiagnostics(playerPosition(), db.gap, db.gapBelow, db.allQuests)
+        db.diag = ns.JournalDiagnostics(playerPosition(), db.gap, db.gapBelow, db.allQuests, db.skippedQuests)
         db.diag.shown, db.diag.manual = shown, manual ~= nil
         db.diag.planAge = plannedAt and now and now - plannedAt
         db.diag.events = {}
