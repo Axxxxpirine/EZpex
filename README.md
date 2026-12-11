@@ -126,6 +126,7 @@ lua spike/nav/installed_test.lua /chemin/vers/build
 lua spike/nav/journal_test.lua /chemin/vers/build/EZpex
 lua spike/nav/test_travel.lua /chemin/vers/build/EZpex
 lua spike/nav/floor_test.lua /chemin/vers/build
+lua spike/nav/spawn_test.lua /chemin/vers/build
 
 lua spike/nav/language_test.lua /chemin/vers/build
 

@@ -436,6 +436,8 @@ local function questActions(ctx, info, id)
             if not line or not isSet(public(line.finished)) then
                 local step = add("objective", "o" .. i, lineTitle(line, goal), goalPoints(goal, ctx))
                 if line then step.have, step.need = public(line.numFulfilled), public(line.numRequired) end
+                -- Someone to talk to is an NPC: maybe inside a house, never another spawn.
+                if (line and public(line.type) == "talkto") or (goal and goal[1] == liveKinds.talkto) then step.talk = true end
                 if not first then first = step end
             end
         end
@@ -458,7 +460,7 @@ local function questActions(ctx, info, id)
                 local recipient = ender[1]:lower()
                 local text = (public(lines[1].text) or ""):lower()
                 if public(lines[1].type) == "talkto" or (recipient ~= "" and text:find(recipient, 1, true)) then
-                    first.choices = handins
+                    first.choices, first.talk = handins, true
                 end
             end
         end
@@ -597,6 +599,39 @@ local function refineSpawns(route, player)
         prev = step.point or prev
     end
     return moved
+end
+
+-- The other spawns of an objective's target, nearest the chosen one first, for
+-- when the walker finds no walk to it: a spawn on a slope or ledge the terrain
+-- maps join to nothing (Wetlands, 11.12.2026: a Goaz Warder at 36.7, 52.0, the
+-- one closest to Prospector Whelgar, while the nine others are walked to).
+-- Sources of one objective often share a spot (quest 1110: five objects at
+-- the same coordinates): spots within SPREAD yd of one already kept are one.
+local ALTERNATES, SPREAD = 4, 5
+local function alternates(point, choices)
+    if not point or not choices or #choices < 2 then return nil end
+    local list = {}
+    for i = 1, #choices do
+        local p = choices[i]
+        if p ~= point and p.map == point.map then
+            local dx, dy = p.x - point.x, p.y - point.y
+            list[#list + 1] = {p = p, d = dx * dx + dy * dy, i = i}
+        end
+    end
+    table.sort(list, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.i < b.i end)
+    local out, kept = {}, {point}
+    for i = 1, #list do
+        local p, apart = list[i].p, true
+        for k = 1, #kept do
+            local dx, dy = p.x - kept[k].x, p.y - kept[k].y
+            if dx * dx + dy * dy <= SPREAD * SPREAD then apart = false; break end
+        end
+        if apart then
+            out[#out + 1], kept[#kept + 1] = p, p
+            if #out == ALTERNATES then break end
+        end
+    end
+    return out[1] and out or nil
 end
 
 -- Finish the hand-ins in the player's immediate vicinity before optimising
@@ -751,8 +786,9 @@ function ns.JournalPlan(player, gap, below, focus, all, skipped)
         local step = route[i]
         if step.recipient and step.point and step.point.name then step.title = step.recipient:format(step.point.name) end
         -- A turn-in or someone to talk to ends at a quest's NPC (client.lua).
-        step.npc = step.recipient ~= nil or nil
-        step.used, step.batch, step.choices, step.recipient = nil, nil, nil, nil
+        step.npc = (step.recipient ~= nil or step.talk) or nil
+        if step.kind == "objective" and not step.npc then step.alternates = alternates(step.point, step.choices) end
+        step.used, step.batch, step.choices, step.recipient, step.talk = nil, nil, nil, nil, nil
     end
     return route, nil, readyPoints
 end

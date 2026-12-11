@@ -347,6 +347,60 @@ assert(not byId[7].complete and byId[7].mapID and byId[7].distance, "open quest:
 assert(byId[33].progress == 1, "every line done")
 assert(byId[83].complete and byId[83].handIn and byId[83].progress == 1, "ready: complete, with its hand-in line")
 objects[7], objects[33] = nil, nil
+-- Wetlands, 11.12.2026: "Understanding Our Present" from Menethil Harbor. The
+-- route chooses the Goaz Warder closest to Prospector Whelgar (36.7, 52.0),
+-- on a slope no walk reaches; the step carries the other spawns, nearest first.
+local function wetlands(u, v) return {map = 0, x = -2147.917 - 2756.25 * v / 100, y = -389.583 - 4135.417 * u / 100} end
+level = 31
+rows, objects[98216] = {quest(98216)}, {{type = "item", objectID = 279993, text = "Pierre-clé titanesque : 0/1", numFulfilled = 0, numRequired = 1, finished = false}}
+route = ns.JournalPlan(wetlands(10.6, 56.1), 2)
+local keystone = route[1]
+assert(keystone and keystone.kind == "objective" and not keystone.npc, "the keystone is not the first stop")
+local chosen = wetlands(36.7, 52.0)
+assertNear(keystone.point.x, chosen.x)
+assertNear(keystone.point.y, chosen.y)
+local spares = keystone.alternates
+assert(spares and #spares == 4, "no other Goaz Warders on the step")
+-- Spots apart from the chosen one and from each other, nearest first.
+local function apart(step, what)
+    local kept, last = {step.point}, 0
+    for _, s in ipairs(step.alternates) do
+        assert(s.map == step.point.map, what .. ": an alternate on another continent")
+        for _, k in ipairs(kept) do
+            assert((s.x - k.x)^2 + (s.y - k.y)^2 > 25, what .. ": two alternates on one spot")
+        end
+        local d = (s.x - step.point.x)^2 + (s.y - step.point.y)^2
+        assert(d >= last, what .. ": the alternates are not nearest first")
+        kept[#kept + 1], last = s, d
+    end
+end
+apart(keystone, "Goaz Warders")
+assert(route[2] and route[2].npc and route[2].alternates == nil, "a turn-in carries other spawns")
+objects[98216] = nil
+-- Quest 1110: five sources of the Rocket Car Parts share each spot. The
+-- alternates are other spots, not the chosen one again.
+local function needles(u, v) return {map = 1, x = -3966.667 - 2933.333 * v / 100, y = -433.333 - 4400 * u / 100} end
+rows, objects[1110] = {quest(1110)}, {{type = "item", objectID = 5798, text = "Pièces de voiture-fusée : 0/30", numFulfilled = 0, numRequired = 30, finished = false}}
+route = ns.JournalPlan(needles(77.3, 90.0), 2)
+assert(route[1] and route[1].kind == "objective" and route[1].alternates, "no rocket car parts")
+apart(route[1], "Rocket Car Parts")
+objects[1110] = nil
+-- Quest 92679: "talk to" lines are NPCs (aimed inside a house), never another spawn.
+level = 9
+local function tithe(u, v) return {map = 2991, x = 4956.25 + (1247.917 - 4956.25) * v / 100, y = 4231.25 + (-1331.25 - 4231.25) * u / 100} end
+rows, objects[92679] = {quest(92679)}, {
+    {type = "monster", text = "Parler à Aamelia Champ-des-Vents", numFulfilled = 0, numRequired = 1, finished = false},
+    {type = "monster", text = "Parler à Alvarion Champ-des-Vents", numFulfilled = 0, numRequired = 1, finished = false}}
+route = ns.JournalPlan(tithe(50, 80), 2)
+local talks = 0
+for _, step in ipairs(route) do
+    if step.questID == 92679 and step.kind == "objective" then
+        talks = talks + 1
+        assert(step.npc == true and step.alternates == nil, "someone to talk to walked to another spawn: " .. step.title)
+    end
+end
+assert(talks == 2, "the two people to talk to: " .. talks)
+objects[92679] = nil
 rows = {}
 level = 22
 print("Journal vérifié : seuil, livraisons, progression, cibles, coordonnées, précédences et ordre de la tournée.")

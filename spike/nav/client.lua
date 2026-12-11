@@ -174,6 +174,12 @@ local nav, db, current, following, emptyMessage
 local readyPoints, questList
 local listAge = 0
 local walkTarget, activeKey, travelText, routeError, lastAttempt
+-- The creature's other spawn the walk leads to, when none reached the step's
+-- own (navigation.lua); walkTarget stays the step's point.
+local spawnReached
+-- After exhausting the group, rotate through its spots on movement. Index
+-- zero is the original point. A new leg always gets the full search.
+local retrySpawn
 local dirty, planAge, travelAge, drawAge = true, 0, 0, 0
 local retry = false
 local searching, replacingDeviation, offPathAge = false, false, 0
@@ -220,11 +226,15 @@ local function updateTracker()
     })
 end
 
-local function onRoute(points, reason)
+local function onRoute(points, reason, _, target)
     routeUpdated = true
     local returnedToPath = replacingDeviation and walk and walk.visible and not walk.offPath
     searching, replacingDeviation, offPathAge = false, false, 0
+    if returnedToPath or points or (reason ~= "unreachable" and reason ~= "offmesh") then
+        retrySpawn = nil
+    end
     if returnedToPath then return end
+    spawnReached = points and target ~= nil and not manual and not samePoint(target, walkTarget) and target or nil
     route = points
     walk = ns.NewWalkProgress(points)
     if walk then walk:update(playerWorldCoordinates()) end
@@ -248,6 +258,21 @@ local function leftPath(pos)
         and pos and (walk.wasOnPath or squared(lastAttempt, pos) > 36)
 end
 
+-- A fresh plan can hold new point tables. Move the last reachable spot to
+-- the front by coordinates, without losing the original or editing the plan.
+local function preferSpawn(leg, spares, preferred)
+    for i, point in ipairs(spares) do
+        if samePoint(point, preferred) then
+            local rest = {leg}
+            for j, other in ipairs(spares) do
+                if j ~= i then rest[#rest + 1] = other end
+            end
+            return point, rest
+        end
+    end
+    return leg, spares
+end
+
 local function refreshTravel(force, pos)
     travelAge = 0
     if pos == nil then pos = playerPosition() end
@@ -264,14 +289,28 @@ local function refreshTravel(force, pos)
     local retryDue = retry and pos and leg and squared(lastAttempt, pos) > 144
     routeUpdated = false
     if changed or (not searching and (force or deviated or retryDue)) then
-        if changed then route, walk = nil, nil end
+        if changed then route, walk, spawnReached = nil, nil, nil end
         activeKey, walkTarget, lastAttempt = key, leg, pos
         searching, replacingDeviation, offPathAge = true, not changed and deviated, 0
         routeError, retry = nil, false
         cachedPos = pos
         -- A turn-in or someone to talk to: an NPC, maybe inside a house.
         local npc = not manual and leg ~= nil and leg == goal and current and current.npc == true
-        nav:setTargets(not manual and leg or nil, manual and leg or nil, npc)
+        -- A creature: its other spawns, if none walks to this one.
+        local spares = not manual and not npc and leg ~= nil and leg == goal and current and current.alternates or nil
+        local questLeg = not manual and leg or nil
+        local single = not changed and not force and retryDue and retrySpawn ~= nil and spares ~= nil
+        if single then
+            local index = retrySpawn % (#spares + 1)
+            questLeg, spares, retrySpawn = spares[index] or leg, nil, index + 1
+        else
+            retrySpawn = spares and 0 or nil
+            if spawnReached and spares then
+                questLeg, spares = preferSpawn(leg, spares, spawnReached)
+            end
+            if questLeg == leg then spawnReached = nil end
+        end
+        nav:setTargets(questLeg, manual and leg or nil, npc, spares, single)
         cachedPos = nil
     end
     if not routeUpdated then
@@ -607,7 +646,7 @@ driver:SetScript("OnEvent", function(_, event, ...)
         end
     end
     if event == "PLAYER_ENTERING_WORLD" then refreshPlan(true)
-    elseif event == "PLAYER_REGEN_ENABLED" and retry then
+    elseif event == "PLAYER_REGEN_ENABLED" and retry and not retrySpawn then
         refreshTravel(true)
     else dirty = true end
 end)
@@ -705,7 +744,7 @@ local function guide()
         offPath = false, arrived = false,
     }
     -- Final destination of the step, so a reader can also point straight at it.
-    local dest = manual or current.point
+    local dest = manual or spawnReached or current.point
     if dest then state.destMap, state.destX, state.destY = dest.map, dest.x, dest.y end
     local path = walk and walk.visible and walk.head and walk.head.x and walk or nil
     if path and ns.ArrowScan then

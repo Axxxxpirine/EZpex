@@ -76,10 +76,10 @@ end
 -- forgetFloor (optional): called when the followed floor proved wrong.
 local function newNavigation(engine, getPosition, onRoute, getWalkOptions, forgetFloor)
     local navigation = {}
-    local quest, manual, pending, questNPC
+    local quest, manual, pending, questNPC, questAlternates
     local generation = 0
 
-    local function recalculate()
+    local function recalculate(singleSpawn)
         generation = generation + 1
         local request = generation
         if pending then
@@ -89,6 +89,9 @@ local function newNavigation(engine, getPosition, onRoute, getWalkOptions, forge
 
         local target = manual or quest
         local kind = manual and "manual" or "quest"
+        -- Other spawns of a creature to try, in order, if none walks to this one.
+        local spares = not manual and not questNPC and questAlternates or nil
+        local spare = 0
         if not target then
             onRoute(nil, "no-destination", kind, nil)
             return
@@ -100,7 +103,7 @@ local function newNavigation(engine, getPosition, onRoute, getWalkOptions, forge
         end
 
         local options = getWalkOptions and getWalkOptions()
-        local retried = false
+        local retried, forgotten = false, false
         local inside = not manual and questNPC and target.z == nil
             and floorInside(engine, target.map, target.x, target.y)
         local reread = inside == nil
@@ -111,13 +114,15 @@ local function newNavigation(engine, getPosition, onRoute, getWalkOptions, forge
         -- The client gives no height: the floor is followed, and can settle on
         -- the terrain buried under a city where its data has holes (Stormwind's
         -- canals). That ground joins the world only far away, so the walk is
-        -- "unreachable". As Polestar's walker, ask again without the start's
-        -- height, and drop that floor. -> the start without height, or nil.
-        local function freed(start, reason)
-            if reason ~= "unreachable" or start.z == nil or retried then return end
-            retried = true
+        -- "unreachable". As Polestar's walker, the same walk is asked once
+        -- without the start's height. The floor is dropped only if that walk is
+        -- found, or if no walk is found at all: when the goal itself is joined to
+        -- nothing (a creature's spawn on a slope), the next tries still leave
+        -- from the followed floor, not from the ground under a keep or a city.
+        local function forget()
+            if forgotten then return end
+            forgotten = true
             if forgetFloor then forgetFloor() end
-            return {map = start.map, x = start.x, y = start.y, uiMapID = start.uiMapID}
         end
         local function ask(start, aim)
             local completed = false
@@ -125,22 +130,50 @@ local function newNavigation(engine, getPosition, onRoute, getWalkOptions, forge
                 completed = true
                 if request ~= generation then return end
                 pending = nil
+                local unreached = costOrReason == "unreachable" or costOrReason == "offmesh"
+                local probe = start ~= from -- the start without its height
                 if not points then
-                    local free = freed(start, costOrReason)
-                    if request ~= generation then return end
-                    if free then return ask(free, aim) end
+                    if costOrReason == "unreachable" and start.z ~= nil and not retried and not singleSpawn then
+                        retried = true
+                        return ask({map = start.map, x = start.x, y = start.y, uiMapID = start.uiMapID}, aim)
+                    end
+                    -- Not the start's floor: the next tries leave from it again.
+                    if probe then start = from end
                     -- No walk to the floor inside: the point as it was given.
-                    if aim ~= target and (costOrReason == "unreachable" or costOrReason == "offmesh") then
+                    if aim ~= target and unreached then
                         if not plain then return ask(start, target) end
                         points, costOrReason = plain[1], plain[2]
                     end
-                elseif aim == target and reread then
-                    -- The goal's cell was still loading: the search decoded it.
-                    reread = false
-                    inside = floorInside(engine, target.map, target.x, target.y)
-                    if inside then
-                        plain = {points, costOrReason}
-                        return ask(start, at(inside))
+                    -- No walk to this spawn (a slope or ledge joined to nothing): the next one.
+                    if not points and spares and unreached then
+                        while spare < #spares do
+                            spare = spare + 1
+                            local other = spares[spare]
+                            if other and other.map == start.map then
+                                target = other
+                                return ask(start, target)
+                            end
+                        end
+                    end
+                    -- No walk at all, the start's height tried: read the floor again.
+                    if not points and retried then
+                        forget()
+                        if request ~= generation then return end
+                    end
+                else
+                    -- Found without the start's height: the followed floor was wrong.
+                    if probe then
+                        forget()
+                        if request ~= generation then return end
+                    end
+                    if aim == target and reread then
+                        -- The goal's cell was still loading: the search decoded it.
+                        reread = false
+                        inside = floorInside(engine, target.map, target.x, target.y)
+                        if inside then
+                            plain = {points, costOrReason}
+                            return ask(start, at(inside))
+                        end
                     end
                 end
                 onRoute(points, costOrReason, kind, target)
@@ -154,13 +187,17 @@ local function newNavigation(engine, getPosition, onRoute, getWalkOptions, forge
     end
 
     -- npc: the quest's leg ends at a quest's NPC (a turn-in, someone to talk to).
-    function navigation:setTargets(questLeg, manualLeg, npc)
-        quest, manual, questNPC = questLeg, manualLeg, npc
-        recalculate()
+    -- alternates (optional): other spawns of the leg's creature, tried in order
+    -- when none walks to the leg's own point.
+    -- A single-spawn retry follows a failed full search. Keep the player's
+    -- floor: failure at one spot is no reason to probe or forget it again.
+    function navigation:setTargets(questLeg, manualLeg, npc, alternates, singleSpawn)
+        quest, manual, questNPC, questAlternates = questLeg, manualLeg, npc, alternates
+        recalculate(singleSpawn)
     end
 
-    function navigation:setQuest(destination, npc)
-        quest, questNPC = destination, npc
+    function navigation:setQuest(destination, npc, alternates)
+        quest, questNPC, questAlternates = destination, npc, alternates
         if not manual then recalculate() end
     end
 

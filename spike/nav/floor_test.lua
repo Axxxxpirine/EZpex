@@ -174,6 +174,70 @@ do -- not an NPC (a creature's spawn, a mine under a hill) or a map click: as it
     engine.flush()
     assert(asked[#asked].z == nil and asked[#asked].x == 60, "a map click aimed inside")
 end
+do -- a creature's spawn no walk reaches: its other spawns in order, from the
+   -- followed floor; never an NPC's or a map click's
+    local asked, froms, queue = {}, {}, {}
+    local engine = {}
+    function engine.after(fn) queue[#queue + 1] = fn end
+    function engine.flush() while queue[1] do table.remove(queue, 1)() end end
+    function engine.SurfacesAt(_, _, _, out) out[1], out[-1] = 9, 0 return 1 end
+    function engine.Cancel() end
+    local joined = {}
+    function engine.Find(_, from, to, callback)
+        asked[#asked + 1], froms[#froms + 1] = to, from
+        engine.after(function()
+            if joined[to] then return callback({from, to}, 1) end
+            callback(nil, to.x == 50 and "unreachable" or "offmesh")
+        end)
+        return {}
+    end
+    local spawn, ledge, far = {map = 0, x = 50, y = 50}, {map = 0, x = 60, y = 50}, {map = 0, x = 150, y = 50}
+    local abroad, last = {map = 1, x = 80, y = 50}, {map = 0, x = 170, y = 50}
+    joined[far], joined[last] = true, true
+    local got, forgot = nil, 0
+    local start = {map = 0, x = 0, y = 0, z = 10}
+    local nav = ns.NewNavigation(engine, function() return start end,
+        function(points, reason, _, t) got = {points = points, reason = reason, target = t} end,
+        nil, function() forgot = forgot + 1 end)
+    nav:setQuest(spawn, false, {ledge, abroad, far, last})
+    engine.flush()
+    -- the spawn, the spawn without the start's height, the ledge, then far (abroad skipped)
+    assert(got.points and got.target == far and #asked == 4, "the spawns not tried in order: " .. #asked)
+    assert(asked[2] == spawn and froms[2].z == nil and asked[3] == ledge and asked[4] == far, "the order of the tries")
+    assert(froms[3] == start and froms[4] == start and forgot == 0,
+        "another spawn searched from the start without its height, or the floor dropped")
+    asked, froms = {}, {}
+    nav:setQuest(spawn, false, {ledge})
+    engine.flush()
+    assert(not got.points and got.reason == "offmesh" and got.target == ledge and #asked == 3, "the last spawn's failure is not reported")
+    assert(forgot == 1, "no walk at all from the followed floor keeps it")
+    asked, froms = {}, {}
+    nav:setQuest(spawn, true, {far})
+    engine.flush()
+    assert(not got.points and #asked == 2, "an NPC's turn-in walked to another spawn")
+    asked, froms = {}, {}
+    nav:setTargets(nil, spawn, false, {far})
+    engine.flush()
+    assert(not got.points and #asked == 2, "a map click walked to another spawn")
+    -- a new step while another spawn is searched: the old search stops there
+    asked, froms = {}, {}
+    nav:setTargets(spawn, nil, false, {ledge, far})
+    engine.after(function() nav:setTargets(far, nil, false) end)
+    engine.flush()
+    -- (the spawn, then without the start's height: stale, so no ledge after it)
+    assert(got.points and got.target == far and #asked == 3 and asked[3] == far, "a stale spawn search went on: " .. #asked)
+    -- a search given up (budget) tries no other spawn
+    joined[spawn] = nil
+    engine.Find = function(_, from, to, callback)
+        asked[#asked + 1] = to
+        engine.after(function() callback(nil, "budget") end)
+        return {}
+    end
+    asked = {}
+    nav:setTargets(spawn, nil, false, {far})
+    engine.flush()
+    assert(not got.points and got.reason == "budget" and #asked == 1, "other spawns tried after a search given up")
+end
 do -- the floor inside proves unreachable: the point as it was
     local engine, asked = stubEngine(only({{24, 0}, {12, 2}}), {unreachable = 12})
     local got = route(engine, {map = 0, x = 50, y = 50})
@@ -342,6 +406,40 @@ local ward = assert(find(forge, ironforge(68.9, 69.6)), "no walk to the Military
 local high = 0
 for _, p in ipairs(ward) do if p.z and p.z > high then high = p.z end end
 assert(#ward > 3 and high < 600, "the walk to the Military Ward still climbs the mountain: " .. high)
+-- Wetlands, 11.12.2026: "Understanding Our Present" from Menethil Harbor (10.6,
+-- 56.1). The route chose the Goaz Warder at 36.7, 52.0, the one closest to
+-- Prospector Whelgar, on a slope the terrain maps join to nothing: "no walk
+-- found". The next spawns, nearest that one first, are walked to instead.
+local inn, warder = wetlands(10.6, 56.1), wetlands(36.7, 52.0)
+assert(not find(inn, warder), "the Goaz Warder's spawn is walked to: the test lost its case")
+local innOut, innAreas = {}, {}
+assert(surfaces(0, inn.x, inn.y, innOut, innAreas) == 1, "the inn's cell holds one floor")
+inn.z = innOut[1] -- the floor followed in game (12)
+local others = {wetlands(35.1, 51.5), wetlands(36, 48.9), wetlands(33, 49.4)}
+local goaz, goazWhy, goazTarget, dropped
+walker = ns.NewNavigation(P, function() return inn end,
+    function(points, reason, _, target) goaz, goazWhy, goazTarget = points, reason, target end,
+    function() return {profile = "Alliance"} end, function() dropped = true end)
+walker:setQuest(warder, false, others)
+flush()
+assert(goaz and #goaz > 3 and goazTarget == others[1], "no walk to the next Goaz Warder: " .. tostring(goazWhy))
+assert(goaz[1].z and math.abs(goaz[1].z - inn.z) <= 3 and not dropped,
+    "the walk to the next Warder leaves from another floor than the inn's: " .. tostring(goaz[1].z))
+walker:setQuest(warder, false)
+flush()
+assert(not goaz and goazWhy == "unreachable" and dropped, "without other spawns, the walk is reported missing and the floor read again")
+-- From the keep's corridor (z 121) to a step whose first spawn no walk
+-- reaches and whose next is Milton Sheaf: the corridor's floor is kept, not
+-- the ground under the city (a straight line through the keep's walls).
+dropped = false
+local keep = {map = 0, x = corridor.x, y = corridor.y, z = corridor.z}
+walker = ns.NewNavigation(P, function() return keep end,
+    function(points, reason, _, target) goaz, goazWhy, goazTarget = points, reason, target end,
+    function() return {profile = "Alliance"} end, function() dropped = true end)
+walker:setQuest(warder, false, {milton})
+flush()
+assert(goaz and goazTarget == milton and #goaz > 4 and not dropped,
+    ("through the keep's walls to Milton: %s points, %s"):format(goaz and #goaz, tostring(goazWhy)))
 rt.CloseRuntime()
 print(("Étage suivi : rue, escalier, trou, téléportation ; Hurlevent, couloir du Donjon %.0f yd -> Milton en %d points, %.0f yd ; Menethil, Sylessa par la porte en %d points, %.0f yd ; Forgefer, rues suivies (z %.0f), garde militaire en %d points")
     :format(70, #points, cost, #house, doorway, street, #ward))

@@ -177,4 +177,77 @@ ns.SkipQuest(5)
 ns.FocusQuest(5)
 assert(not ns.IsQuestSkipped(5) and EZpexCharacter.focusQuest==5,"guiding to a skipped quest takes it back")
 ns.FocusQuest(nil)
-print("OK: login, journal, HUD, same destination, manual priority, quest resumption, settings, skip")
+-- All five spots fail. Keep trying while moving, without repeating a full
+-- search (including the start without height) every twelve yards.
+local hunt = entry("Gardiens", a)
+local c, d, e = {map=0,x=300,y=500}, {map=0,x=400,y=550}, {map=0,x=500,y=650}
+hunt.alternates = {b,c,d,e}
+ns.JournalPlan = function() return {hunt} end
+UnitPosition = function() return position.x, position.y, 10, position.map end
+local reachable, failure = nil, "unreachable"
+ns.Path.Find = function(_, from, to, done)
+    calls[#calls+1] = {from=from, to=to}
+    if reachable == to then return done({from,to}, 100) end
+    done(nil, failure)
+end
+local function advance(dx)
+    position.x = position.x + dx
+    scripts.OnUpdate(nil,3)
+end
+calls = {}
+ns.RefreshQuestList()
+assert(#calls == 6 and not calls[2].from.z and calls[6].to == e, "initial search missed a spot")
+advance(12)
+assert(#calls == 6, "retry too soon")
+for _, target in ipairs({a,b,c,d,e,a}) do
+    calls = {}
+    advance(13)
+    assert(#calls == 1 and calls[1].to == target and calls[1].from.z == 10,
+        "expected one retry from the tracked floor, got " .. #calls)
+    scripts.OnEvent(nil,"PLAYER_REGEN_ENABLED")
+    scripts.OnEvent(nil,"QUEST_LOG_UPDATE")
+    advance(0)
+    assert(#calls == 1, "repeated a failed spawn search without moving")
+end
+reachable = b
+advance(13)
+assert(EZpexAPI.Guide().destX == b.x and not state.hud.travel, "retry missed a reachable alternate")
+
+-- Replanning gives fresh tables. If the last reachable alternate fails
+-- after a detour, the original spawn must still be an option.
+hunt.alternates[1] = {map=b.map,x=b.x,y=b.y}
+ns.RefreshQuestList()
+calls, reachable, failure = {}, a, "offmesh"
+advance(-60)
+assert(#calls == 2 and calls[1].to.x == b.x and calls[2].to == a,
+    "the last alternate was duplicated or the original spawn lost")
+assert(EZpexAPI.Guide().destX == a.x and hunt.alternates[1].x == b.x, "wrong destination or changed plan")
+
+-- A new step must get its full search, even at the same coordinates.
+calls, reachable = {}, nil
+hunt.key = "Autre groupe"
+ns.RefreshQuestList()
+assert(#calls == 5, "new group did not get the full search")
+advance(13)
+assert(#calls == 6, "offmesh triggered the entire group again")
+calls, reachable = {}, e
+hunt.key = "Dernier groupe"
+ns.RefreshQuestList()
+assert(#calls == 5 and EZpexAPI.Guide().destX == e.x, "retry cursor leaked to the next step")
+-- A budget interruption is not an exhausted group. The next attempt can
+-- still reach the last spot without another four movements.
+calls, reachable, failure = {}, nil, "budget"
+hunt.key = "Recherche interrompue"
+ns.RefreshQuestList()
+assert(#calls == 1, "budget interruption searched more spots")
+calls, reachable, failure = {}, e, "offmesh"
+advance(13)
+assert(#calls == 5 and EZpexAPI.Guide().destX == e.x, "interrupted search treated as a failed group")
+
+-- An intermediate travel leg must never try the objective's spawns.
+calls, reachable = {}, nil
+ns.TravelLeg = function() return town, "Vol" end
+ns.RefreshQuestList()
+advance(13)
+assert(#calls == 2 and calls[1].to == town and calls[2].to == town, "spawn retry on a travel leg")
+print("OK: login, journal, HUD, same destination, manual priority, quest resumption, settings, skip, spawn retries")
