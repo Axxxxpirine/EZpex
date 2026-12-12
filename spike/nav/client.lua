@@ -96,6 +96,64 @@ local function clearMap()
     if endpoint then endpoint:hide() end
 end
 
+local function mapLevel(map, canvas, art)
+    local levels = map.GetPinFrameLevelsManager and map:GetPinFrameLevelsManager()
+    local level = levels and levels:GetValidFrameLevel("PIN_FRAME_LEVEL_QUEST_BLOB")
+    return max(level or canvas:GetFrameLevel() + 1, art and art + 1 or 0)
+end
+
+-- Independent of the moving quest path. Only reproject the fixed loop and
+-- its optional resource dots when the map or the selection changes.
+local farmLayer, farmPainter, lastLoop, farmMap, farmAPI, farmArt, farmW, farmH, farmScale
+local function drawGathering(map, canvas, mapID, api, art, w, h, scale)
+    local loop = ns.gatheringLoop
+    if not loop or (not api and mapID ~= loop.zone) or w <= 0 or h <= 0 then
+        if lastLoop then farmLayer:Hide() end
+        lastLoop = nil
+        return
+    end
+    if loop == lastLoop and farmMap == mapID and farmAPI == api and farmArt == art
+        and farmW == w and farmH == h and farmScale == scale then return end
+    if not farmLayer then
+        farmLayer = CreateFrame("Frame", nil, canvas)
+        farmLayer:SetAllPoints(canvas)
+        farmLayer:EnableMouse(false)
+        farmPainter = ns.NewRoutePainter(farmLayer, "TOPLEFT", ns.RouteStyle.map)
+    end
+    lastLoop, farmMap, farmAPI, farmArt, farmW, farmH, farmScale = loop, mapID, api, art, w, h, scale
+    farmLayer:SetClipsChildren(not api)
+    farmLayer:SetFrameLevel(mapLevel(map, canvas, art))
+    farmLayer:Show()
+    local function project(point)
+        local u, v = point.u, point.v
+        if api then u, v = api.CanvasFromWorldPos(point.map, point.x, point.y) end
+        if u and v then return u * w, -v * h end
+    end
+    farmPainter:begin(scale)
+    local px, py
+    for _, point in ipairs(loop.points) do
+        local x, y = project(point)
+        if px and x then farmPainter:segment(px, py, x, y) end
+        px, py = x, y
+    end
+    -- Keep dots apart in screen pixels, giving herbs priority over copper.
+    local used, gap = {}, 7 / farmPainter.scale
+    local function dot(x, y, color)
+        if not x then return end
+        for i = 1, #used, 2 do
+            if (x - used[i])^2 + (y - used[i+1])^2 < gap * gap then return end
+        end
+        used[#used+1], used[#used+2] = x, y
+        farmPainter:gatheringDot(x, y, color)
+    end
+    dot(project(loop.points[1]))
+    for _, node in ipairs(loop.nodes) do
+        local x, y = project(node)
+        dot(x, y, node.color)
+    end
+    farmPainter:finish(true)
+end
+
 local function drawMap()
     local map = WorldMapFrame
     if not map or not map:IsShown() or not map.GetCanvas then return end
@@ -106,6 +164,7 @@ local function drawMap()
     local scale = canvas.GetScale and canvas:GetScale() or 1
     local api = stitchedMap()
     local art = api and api.ArtTopLevel()
+    drawGathering(map, canvas, mapID, api, art, w, h, scale)
     local path = walk and walk.visible and walk or nil
     local nextIndex = path and path.nextIndex
     local head = path and path.head
@@ -138,9 +197,7 @@ local function drawMap()
     end
     -- On OpenMap neighbouring zones extend beyond the host canvas. Its scroll frame clips the view.
     overlay:SetClipsChildren(not api)
-    local levels = map.GetPinFrameLevelsManager and map:GetPinFrameLevelsManager()
-    local level = levels and levels:GetValidFrameLevel("PIN_FRAME_LEVEL_QUEST_BLOB")
-    overlay:SetFrameLevel(max(level or canvas:GetFrameLevel() + 1, art and art + 1 or 0))
+    overlay:SetFrameLevel(mapLevel(map, canvas, art))
 
     local points = path.points
     local bMap, nwX, nwY, invDx, invDy
@@ -596,6 +653,7 @@ driver:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_ENTERING_WORLD" then
         EZpexCharacter = type(EZpexCharacter) == "table" and EZpexCharacter or {}
         db = EZpexCharacter
+        if ns.InitGathering then ns.InitGathering(db, drawMap) end
         db.mode, db.guide = nil, nil -- the Guide mode was removed on 04.12.2026
         db.gap = max(0, min(60, tonumber(db.gap) or 2))
         local below = tonumber(db.gapBelow)
@@ -653,9 +711,11 @@ end)
 
 driver:SetScript("OnUpdate", function(_, dt)
     if not nav then return end
-    if walk then walk:update(playerWorldCoordinates()) end
+    local x, y, z, map
+    if walk or ns.gatheringLoop then x, y, z, map = playerWorldCoordinates() end
+    if walk then walk:update(x, y, z, map) end
     if walk and walk.visible and walk.offPath then offPathAge = offPathAge + dt else offPathAge = 0 end
-    ns.UpdateMinimap(walk, manual ~= nil)
+    ns.UpdateMinimap(walk, manual ~= nil, ns.gatheringLoop, x, y, map)
     if ns.UpdateArrow then
         ns.UpdateArrow(db.arrow and not arrowHost and walk or nil, manual and (manual.label or L.MARKED) or (current and current.title), dt)
     end
@@ -701,6 +761,10 @@ local function command(input)
     if cmd == "reprendre" or cmd == "resume" then ns.ResumeAll()
     elseif cmd == "passer" or cmd == "skip" then ns.SkipQuest()
     elseif cmd == "fleche" or cmd == "flèche" or cmd == "arrow" then ns.SetArrow(not db.arrow)
+    elseif verb == "farm" or verb == "recolte" or verb == "récolte" then
+        local aliases = {court = "short", courte = "short", longue = "long", stop = "off"}
+        local label = ns.SelectGathering(aliases[rest] or rest)
+        notice(label and (L.FARM_TITLE .. " · " .. label) or "/ezpex farm [short | long | off]")
     elseif verb == "munitions" or verb == "ammo" then ns.GoToAmmoVendor(rest)
     elseif cmd == "classe" or cmd == "class" or cmd == "maitre" or cmd == "maître" or cmd == "trainer" then
         ns.GoToClassTrainer()

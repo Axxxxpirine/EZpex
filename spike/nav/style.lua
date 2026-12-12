@@ -53,6 +53,9 @@ function Pool:take()
             w = self.parent:CreateTexture(nil, "OVERLAY", nil, self.sublevel)
             w:SetTexture(MEDIA .. self.file)
         end
+        -- Let moving chevrons, lines and joints move together between pixels.
+        if w.SetSnapToPixelGrid then w:SetSnapToPixelGrid(false) end
+        if w.SetTexelSnappingBias then w:SetTexelSnappingBias(0) end
         self[i] = w
     end
     if i > self.shown then
@@ -74,7 +77,7 @@ local Painter = {}
 Painter.__index = Painter
 
 function ns.NewRoutePainter(parent, point, size)
-    local p = setmetatable({parent = parent, point = point, size = size, xy = {}, lengths = {}, n = 0}, Painter)
+    local p = setmetatable({parent = parent, point = point, size = size, xy = {}, lengths = {}, starts = {}, n = 0}, Painter)
     -- Core lines are created first so their order follows the route.
     p.pools = {
         core = pool(parent, "line", OVER), casing = pool(parent, "line", UNDER),
@@ -93,8 +96,9 @@ end
 
 -- Segments are collected first and drawn in finish(), once the whole
 -- visible route is known (spacing and fading depend on its length).
-function Painter:segment(ax, ay, bx, by)
+function Painter:segment(ax, ay, bx, by, distance)
     local xy, i = self.xy, self.n * 4
+    self.starts[self.n] = distance
     xy[i + 1], xy[i + 2], xy[i + 3], xy[i + 4] = ax, ay, bx, by
     self.n = self.n + 1
 end
@@ -203,7 +207,14 @@ local function stampAlong(p, spacing, offset, role, size, color, alpha, needAngl
     for i = 0, n - 1 do
         local j = i * 4
         local ax, ay, bx, by = xy[j + 1], xy[j + 2], xy[j + 3], xy[j + 4]
-        if i > 0 and (ax ~= xy[j - 1] or ay ~= xy[j]) then need = offset end
+        local start = p.starts[i]
+        if start then
+            need = (offset - start) % spacing
+            -- Assign a mark exactly at a bend to the outgoing segment only.
+            if spacing - need < 1e-6 then need = 0 end
+        elseif i > 0 and (ax ~= xy[j - 1] or ay ~= xy[j]) then
+            need = offset
+        end
         local length = lengths[i]
         if length > 0 then
             local dx, dy = bx - ax, by - ay
@@ -211,7 +222,8 @@ local function stampAlong(p, spacing, offset, role, size, color, alpha, needAngl
             local ux, uy = dx * inv, dy * inv
             local angle = needAngle and atan2(dy, dx) or nil
             local t = need
-            while t <= length do
+            local limit = start and length - 1e-6 or length
+            while t <= limit do
                 local x, y = ax + ux * t, ay + uy * t
                 p:stamp(role, x, y, size, color, alpha, angle)
                 if role2 then p:stamp(role2, x, y, size2, color2) end
@@ -223,6 +235,24 @@ local function stampAlong(p, spacing, offset, role, size, color, alpha, needAngl
 end
 
 local DRAW = {}
+-- Gathering is always directional and remains distinct from the quest/GPS theme.
+local HERB, FOREST = {.54, 1, .35}, {.04, .20, .09}
+local function gathering(p, k)
+    cased(p, k, HERB, FOREST)
+    stampAlong(p, 48 * k, 24 * k, "arrow", 13 * k, WHITE, 1, true)
+end
+
+function Painter:gatheringDot(x, y, color)
+    local pools = self.pools
+    if not pools.node then
+        pools.border = pool(self.parent, "texture", OVER + 1, "disc")
+        pools.node = pool(self.parent, "texture", OVER + 2, "disc")
+    end
+    local size = (color and 5 or 11) / self.scale
+    self:stamp("border", x, y, size + 2 / self.scale, FOREST)
+    self:stamp("node", x, y, size, color or GOLD)
+end
+
 -- Thin turquoise core with an opaque dark casing: readable on parchment,
 -- forests and the dark minimap of caves.
 function DRAW.lisere(p, k) cased(p, k, TURQ, DARK) end
@@ -296,9 +326,9 @@ function DRAW.fondu(p, k)
     end
 end
 
-function Painter:finish()
+function Painter:finish(isGathering)
     if self.n > 0 then
-        local draw = DRAW[style.current.key] or DRAW.lisere
+        local draw = isGathering and gathering or DRAW[style.current.key] or DRAW.lisere
         draw(self, self.size.k / (self.scale or 1))
     end
     for _, p in pairs(self.pools) do p:trim() end

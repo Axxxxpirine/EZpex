@@ -43,6 +43,10 @@ T.enUS = {
     TRAIN_WITH = "Class training with %s", TRAINER_NONE = "No known class trainer on this continent.",
     MAP_AMMO = "Nearest ammunition vendor", MAP_TRAINER = "Nearest class trainer", MAP_CLICK = "Click to make it the destination",
     PET_WITH = "Pet training with %s", PET_NONE = "No known pet trainer on this continent.", MAP_PET = "Nearest pet trainer",
+    FARM_TITLE = "Elwynn · Herbalism 19-50 & copper", FARM_OFF = "Hidden",
+    FARM_SHORT = "Short loop · Mirror Lake", FARM_LONG = "Long loop · Eastvale",
+    FARM_CLICK = "Click to cycle routes. Right-click for filters.", FARM_NODES = "Possible spawns",
+    FARM_ROOT = "Earthroot", FARM_BLOOM = "Peacebloom", FARM_LEAF = "Silverleaf", FARM_COPPER = "Copper",
 }
 
 T.frFR = {
@@ -84,6 +88,10 @@ T.frFR = {
     TRAIN_WITH = "S'entraîner chez %s", TRAINER_NONE = "Aucun maître de classe connu sur ce continent.",
     MAP_AMMO = "Marchand de munitions le plus proche", MAP_TRAINER = "Maître de classe le plus proche", MAP_CLICK = "Cliquer pour en faire la destination",
     PET_WITH = "Dressage chez %s", PET_NONE = "Aucun maître des familiers connu sur ce continent.", MAP_PET = "Maître des familiers le plus proche",
+    FARM_TITLE = "Elwynn · Herboristerie 19-50 et cuivre", FARM_OFF = "Tracé masqué",
+    FARM_SHORT = "Boucle courte · Lac Miroir", FARM_LONG = "Grand circuit · Val d’Est",
+    FARM_CLICK = "Clic pour changer de circuit. Clic droit pour les filtres.", FARM_NODES = "Emplacements possibles",
+    FARM_ROOT = "Terrestrine", FARM_BLOOM = "Pacifique", FARM_LEAF = "Feuillargent", FARM_COPPER = "Cuivre",
 }
 
 T.deDE = {
@@ -126,6 +134,10 @@ T.deDE = {
     TRAIN_WITH = "Klassentraining bei %s", TRAINER_NONE = "Kein bekannter Klassenlehrer auf diesem Kontinent.",
     MAP_AMMO = "Nächster Munitionshändler", MAP_TRAINER = "Nächster Klassenlehrer", MAP_CLICK = "Klicken, um ihn als Ziel festzulegen",
     PET_WITH = "Tierausbildung bei %s", PET_NONE = "Kein bekannter Tierausbilder auf diesem Kontinent.", MAP_PET = "Nächster Tierausbilder",
+    FARM_TITLE = "Elwynn · Kräuterkunde 19-50 und Kupfer", FARM_OFF = "Ausgeblendet",
+    FARM_SHORT = "Kurze Runde · Spiegelsee", FARM_LONG = "Große Runde · Osttal",
+    FARM_CLICK = "Klick wechselt die Route. Rechtsklick für Filter.", FARM_NODES = "Mögliche Fundorte",
+    FARM_ROOT = "Erdwurzel", FARM_BLOOM = "Friedensblume", FARM_LEAF = "Silberblatt", FARM_COPPER = "Kupfer",
 }
 
 T.esES = {
@@ -167,6 +179,10 @@ T.esES = {
     TRAIN_WITH = "Entrenar con %s", TRAINER_NONE = "No hay ningún instructor de clase conocido en este continente.",
     MAP_AMMO = "Vendedor de munición más cercano", MAP_TRAINER = "Instructor de clase más cercano", MAP_CLICK = "Haz clic para fijarlo como destino",
     PET_WITH = "Adiestrar mascota con %s", PET_NONE = "No hay ningún instructor de mascotas conocido en este continente.", MAP_PET = "Instructor de mascotas más cercano",
+    FARM_TITLE = "Elwynn · Herboristería 19-50 y cobre", FARM_OFF = "Ruta oculta",
+    FARM_SHORT = "Ruta corta · Lago Espejo", FARM_LONG = "Ruta larga · Vega del Este",
+    FARM_CLICK = "Clic para cambiar de ruta. Clic derecho para filtrar.", FARM_NODES = "Ubicaciones posibles",
+    FARM_ROOT = "Raíz de tierra", FARM_BLOOM = "Flor de paz", FARM_LEAF = "Hojaplata", FARM_COPPER = "Cobre",
 }
 
 -- Latin American Spanish: the Spanish table with a few regional wordings.
@@ -218,6 +234,10 @@ T.ptBR = {
     TRAIN_WITH = "Treinar com %s", TRAINER_NONE = "Nenhum instrutor de classe conhecido neste continente.",
     MAP_AMMO = "Vendedor de munição mais próximo", MAP_TRAINER = "Instrutor de classe mais próximo", MAP_CLICK = "Clique para torná-lo o destino",
     PET_WITH = "Adestramento com %s", PET_NONE = "Nenhum adestrador conhecido neste continente.", MAP_PET = "Adestrador mais próximo",
+    FARM_TITLE = "Elwynn · Herborismo 19-50 e cobre", FARM_OFF = "Rota oculta",
+    FARM_SHORT = "Rota curta · Lago Espelhado", FARM_LONG = "Rota longa · Vale das Torres",
+    FARM_CLICK = "Clique para mudar a rota. Botão direito para filtrar.", FARM_NODES = "Locais possíveis",
+    FARM_ROOT = "Raiz-telúrica", FARM_BLOOM = "Botão-da-paz", FARM_LEAF = "Folha-prata", FARM_COPPER = "Cobre",
 }
 
 T.ruRU = {
@@ -259,6 +279,10 @@ T.ruRU = {
     TRAIN_WITH = "Обучение у наставника: %s", TRAINER_NONE = "На этом континенте нет известных наставников вашего класса.",
     MAP_AMMO = "Ближайший продавец боеприпасов", MAP_TRAINER = "Ближайший наставник класса", MAP_CLICK = "Щелкните, чтобы сделать его пунктом назначения",
     PET_WITH = "Дрессировка питомца: %s", PET_NONE = "На этом континенте нет известных дрессировщиков.", MAP_PET = "Ближайший дрессировщик",
+    FARM_TITLE = "Элвинн · Травничество 19-50 и медь", FARM_OFF = "Маршрут скрыт",
+    FARM_SHORT = "Малый круг · Зеркальное озеро", FARM_LONG = "Большой круг · Восточная долина",
+    FARM_CLICK = "Щелчок меняет маршрут. Правая кнопка открывает фильтры.", FARM_NODES = "Возможные места сбора",
+    FARM_ROOT = "Земляной корень", FARM_BLOOM = "Мироцвет", FARM_LEAF = "Сребролист", FARM_COPPER = "Медь",
 }
 
 T.koKR = {
@@ -300,6 +324,10 @@ T.koKR = {
     TRAIN_WITH = "%s에게서 직업 수련", TRAINER_NONE = "이 대륙에 알려진 직업 상급자가 없습니다.",
     MAP_AMMO = "가장 가까운 탄약 상인", MAP_TRAINER = "가장 가까운 직업 상급자", MAP_CLICK = "클릭하여 목적지로 설정",
     PET_WITH = "%s에게서 야수 수련", PET_NONE = "이 대륙에 알려진 야수 조련사가 없습니다.", MAP_PET = "가장 가까운 야수 조련사",
+    FARM_TITLE = "엘윈 숲 · 약초채집 19-50 및 구리", FARM_OFF = "경로 숨김",
+    FARM_SHORT = "짧은 경로 · 거울 호수", FARM_LONG = "긴 경로 · 동쪽 계곡",
+    FARM_CLICK = "클릭하여 경로 변경, 우클릭하여 필터 설정", FARM_NODES = "채집 가능 위치",
+    FARM_ROOT = "뱀뿌리", FARM_BLOOM = "평온초", FARM_LEAF = "은엽수", FARM_COPPER = "구리",
 }
 
 T.zhCN = {
@@ -341,6 +369,10 @@ T.zhCN = {
     TRAIN_WITH = "向%s学习职业技能", TRAINER_NONE = "此大陆上没有已知的职业训练师。",
     MAP_AMMO = "最近的弹药商人", MAP_TRAINER = "最近的职业训练师", MAP_CLICK = "点击设为目的地",
     PET_WITH = "向%s学习宠物技能", PET_NONE = "此大陆上没有已知的宠物训练师。", MAP_PET = "最近的宠物训练师",
+    FARM_TITLE = "艾尔文森林 · 草药学 19-50 和铜矿", FARM_OFF = "隐藏路线",
+    FARM_SHORT = "短线 · 明镜湖", FARM_LONG = "长线 · 东谷",
+    FARM_CLICK = "点击切换路线，右键点击设置筛选条件。", FARM_NODES = "可能的刷新点",
+    FARM_ROOT = "地根草", FARM_BLOOM = "宁神花", FARM_LEAF = "银叶草", FARM_COPPER = "铜矿",
 }
 
 T.zhTW = {
@@ -382,6 +414,10 @@ T.zhTW = {
     TRAIN_WITH = "向%s學習職業技能", TRAINER_NONE = "此大陸上沒有已知的職業訓練師。",
     MAP_AMMO = "最近的彈藥商人", MAP_TRAINER = "最近的職業訓練師", MAP_CLICK = "點擊設為目的地",
     PET_WITH = "向%s學習寵物技能", PET_NONE = "此大陸上沒有已知的寵物訓練師。", MAP_PET = "最近的寵物訓練師",
+    FARM_TITLE = "艾爾文森林 · 草藥學 19-50 和銅礦", FARM_OFF = "隱藏路線",
+    FARM_SHORT = "短線 · 明鏡湖", FARM_LONG = "長線 · 東谷",
+    FARM_CLICK = "點擊切換路線，右鍵點擊設定篩選條件。", FARM_NODES = "可能的採集點",
+    FARM_ROOT = "地根草", FARM_BLOOM = "寧神花", FARM_LEAF = "銀葉草", FARM_COPPER = "銅礦",
 }
 
 -- Tracker appearance (trackeroptions.lua), after Questie's tracker options.

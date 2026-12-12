@@ -118,11 +118,20 @@ local function atDaltry()
         and math.abs(endpoint.y+1124.2)<1
 end
 assert(atDaltry(),"the walking route did not reach Daltry")
+env.SlashCmdList.EZPEX("farm court")
+local loop = assert(ns.gatheringLoop)
+assert(loop.zone == 1429 and #loop.points == 24 and loop.points[1].map == 0)
+assert(math.abs(loop.points[1].x + 9471) < 2 and math.abs(loop.points[1].y - 67) < 2,
+    "Elwynn's actual map frame must place the start at Goldshire")
+assert(atDaltry(), "displaying a circuit must leave the quest route intact")
 local resume=env.EZpexResumeButton
 assert(not resume or not resume:IsShown(),"resume button visible without a detour")
 assert(map.click(map,"LeftButton"))
 flush()
 assert(contains("EZpex · GPS"))
+assert(ns.gatheringLoop == loop, "a GPS detour must preserve the circuit")
+env.SlashCmdList.EZPEX("farm off")
+assert(not ns.gatheringLoop)
 local pinX,pinY=world(.75,.46)
 assert(endpoint and math.abs(endpoint.x-pinX)<1 and math.abs(endpoint.y-pinY)<1,"manual route missed pin")
 resume=env.EZpexResumeButton

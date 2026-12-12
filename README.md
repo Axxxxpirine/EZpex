@@ -9,6 +9,7 @@ EZpex affiche l'objectif en cours sous la minicarte et calcule le **chemin prati
 - **Suivi des quêtes** : à partir de la position du personnage, EZpex ordonne les objectifs et les rendus des quêtes déjà acceptées, en tenant compte des distances. Il peut enchaîner plusieurs zones. Deux réglages séparés limitent l'écart de niveau : au-dessus du personnage (+2 au départ) et en dessous (aucune limite au départ, de 0 à 15 niveaux) ; une quête prête à rendre compte toujours. Décocher une quête dans le suivi des objectifs (ou dans Questie) la retire du trajet, pour se concentrer sur les quêtes encore suivies ; si aucune quête n'est suivie, toutes comptent. Le jeu limite le nombre de quêtes suivies : la case « Inclure les quêtes non suivies » des réglages (décochée au départ) fait compter toutes les quêtes du journal, suivies ou non. EZpex n'a pas de guide de progression : il suit seulement les quêtes du journal.
 - **Passer une quête** : le bouton en forme de flèche à droite de l'étape du suivi (ou `/ezpex passer`, ou « Passer cette quête » dans le menu clic droit) retire la quête de la route, objectifs et rendu compris, et EZpex passe à l'étape suivante. Elle reste marquée « (Passée) » dans le suivi jusqu'à « Reprendre cette quête » dans le même menu. Quand toutes les quêtes restantes sont passées, le bouton « Reprendre les quêtes » les ramène toutes. Le choix est mémorisé par personnage et oublié quand la quête quitte le journal.
 - **GPS manuel** : un Maj-clic sur la carte pose une destination, qui passe avant les quêtes. Le bouton « Reprendre les quêtes » ramène au plan normal.
+- **Récolte à Elwynn**. Le bouton d’herboristerie en haut à gauche de la carte affiche un circuit vert fléché sur la carte et la minicarte. Chaque clic passe à la boucle courte du lac Miroir, au grand circuit par le Val d’Est, puis masque le tracé. Les deux partent du point doré à Comté-de-l’Or (42,3 / 66,2). Le suivi des quêtes et le GPS restent indépendants.
 - **Tracé du trajet** sur la carte et la minicarte, avec six styles au choix : Liseré, Fil d'Ariane, Néon, Carte au trésor, Flèches et Fondu. Chaque style a sa propre marque de destination, dorée pour une quête et turquoise pour un point GPS.
 - **Flèche de direction** (optionnelle) : elle indique la direction à prendre en suivant le chemin et affiche la distance à pied jusqu'à l'arrivée. On la déplace en la glissant, et un clic droit la masque. Sa taille se règle de 50 à 200 % (molette au-dessus de la flèche, ou boutons - et + des réglages), et son texte peut montrer la distance et l'étape, la distance seule, ou rien.
 - **Icônes de quête sur les mobs** : une épée rouge au-dessus des créatures à tuer pour une quête, un sac doré au-dessus de celles qui lâchent un objet de quête encore manquant. Toutes les quêtes du journal comptent, suivies ou non, mais seulement leurs objectifs pas encore terminés : l'icône disparaît quand l'objectif est rempli. Les icônes s'accrochent aux barres de nom des ennemis (réglage « Icônes de quête sur les mobs », coché au départ). Sans le réglage du jeu « Toujours afficher les barres de nom », seule la cible et les mobs en combat ont une barre, donc une icône : la sous-option « Toujours afficher les barres de nom » d'EZpex (cochée au départ) active ce réglage et les barres des ennemis à la connexion et quand on la coche, et rend l'ancienne valeur quand on la décoche. La touche des barres de nom (V par défaut) les masque jusqu'à la prochaine connexion.
@@ -36,6 +37,10 @@ EZpex suit automatiquement la langue du client de jeu. Il gère 10 langues : ang
 | `/ezpex munitions` | Guide vers le marchand de munitions le plus proche |
 | `/ezpex classe` (ou `maître`) | Guide vers le maître de classe le plus proche |
 | `/ezpex familiers` | Guide un chasseur vers le maître des familiers le plus proche |
+| `/ezpex farm` | Passe au circuit de récolte suivant, comme le bouton de la carte |
+| `/ezpex farm court`, `long` ou `off` | Affiche la boucle courte, le grand circuit ou masque le tracé |
+
+Pour monter l’herboristerie de 19 à 50, commence par la boucle courte. Si d’autres joueurs ont déjà récolté les plantes, essaie le grand circuit. Un clic droit sur le bouton d’herboristerie permet de choisir le circuit et de filtrer les points de la carte du monde par ressource (Terrestrine, Pacifique, Feuillargent et cuivre). Le choix est mémorisé par personnage. Les points indiquent des [emplacements possibles près du circuit](https://playfulls.com/professions/zones/elwynn-forest). Certains sont en sous-sol et leur disponibilité en jeu varie. Le circuit est un tracé fixe, sans recalcul selon le terrain.
 
 Les mots anglais fonctionnent aussi, quelle que soit la langue du client : `resume`, `arrow`, `ammo`, `class`, `trainer`, `pet`.
 
@@ -146,6 +151,7 @@ lua spike/nav/glyph_test.lua /chemin/vers/build
 | `spike/nav/trackeroptions.lua` | Fenêtre des options du suivi |
 | `spike/nav/trackermenu.lua` | Menu clic droit d'une quête et raccourcis de clic |
 | `spike/nav/minimap.lua` | Tracé sur la minicarte |
+| `spike/nav/mapbuttons.lua` | Boutons de la carte, circuits de récolte et filtres de ressources |
 | `spike/nav/style.lua` | Les six styles de tracé et les marques de destination |
 | `spike/nav/arrow.lua` | Flèche de direction et distance restante |
 | `spike/nav/locale.lua` | Textes de l'interface dans les 10 langues |

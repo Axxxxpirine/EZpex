@@ -64,8 +64,8 @@ assert(loadfile("spike/nav/mapbuttons.lua"))("EZpex", ns)
 ns.InitMapButtons()
 ns.InitMapButtons() -- a second call creates nothing more
 local holder, ammo, trainer = made.EZpexMapButtons, made.EZpexMapAmmoButton, made.EZpexMapTrainerButton
-local pet = made.EZpexMapPetButton
-assert(#WorldMapFrame.children == 5 and #holder.children == 3, "one holder only")
+local pet, farm = made.EZpexMapPetButton, made.EZpexMapFarmButton
+assert(#WorldMapFrame.children == 5 and #holder.children == 4, "one holder only")
 WorldMapFrame.shown = true
 WorldMapFrame.scripts.OnShow(WorldMapFrame)
 -- 52 px of corner buttons (800 - 748), then the inset, in the holder's 0.8 scale.
@@ -76,6 +76,7 @@ assert(ammo.shown and ammo.Icon.path:find("Bullet"), "a hunter with a gun sees t
 assert(trainer.Icon.path:find("UI%-Classes%-Circles") and trainer.Icon.coords[2] == .25, "the hunter's class icon")
 assert(trainer.anchor[2] == ammo, "the trainer button sits under the ammo button")
 assert(pet.shown and pet.anchor[2] == trainer and pet.Icon.path:find("BeastTraining"), "a hunter's pet trainer button")
+assert(farm.anchor[2] == pet and farm.Icon.path:find("Herbalism"))
 ammo.scripts.OnClick(ammo)
 trainer.scripts.OnClick(trainer)
 pet.scripts.OnClick(pet)
@@ -92,8 +93,56 @@ class, ammoKind = "MAGE", 3
 WorldMapFrame.scripts.OnShow(WorldMapFrame)
 assert(not ammo.shown and trainer.anchor[2] == holder and trainer.Icon.coords[1] == .25)
 assert(not pet.shown, "no pet trainer button for a mage")
+assert(farm.anchor[2] == trainer, "gathering is available to every class")
 -- Without the corner's buttons, the holder goes to the corner itself.
 first.shown, second.shown = false, false
 WorldMapFrame.scripts.OnShow(WorldMapFrame)
 assert(math.abs(holder.anchor[5] + 4) < 1e-9)
-print("Boutons de la carte : coin libre, icônes de classe, de munitions et des familiers, clics et bulles d'aide")
+
+local db, draws = {farm = "bad", farmHidden = "bad"}, 0
+local function draw() draws = draws + 1 end
+ns.JournalDB = {frames = {[1429] = {0, -7939.583, -10254.166, 1535.417, -1935.417}}}
+ns.InitGathering(db, draw)
+assert(not ns.gatheringLoop and not db.farm)
+local id = 1431
+function WorldMapFrame:GetMapID() return id end
+function WorldMapFrame:SetMapID(value) id = value end
+farm.scripts.OnClick(farm, "LeftButton")
+local short = ns.gatheringLoop
+assert(id == 1429 and db.farm == "short" and tooltip.line == ns.L.FARM_CLICK)
+assert(#short.points == 24 and #short.nodes == 64 and draws == 1)
+assert(short.points[1].x == short.points[24].x and short.points[1].y == short.points[24].y)
+assert(math.abs(short.points[1].x + 9471) < 2 and math.abs(short.points[1].y - 67) < 2, "Goldshire")
+local view
+OpenMapAPI = {major = 1, IsStitched = function() return true end,
+    WorldFromMap = function(zone, u, v) assert(zone == 1429) return .3 + .1*u, .4 + .1*v end,
+    ShowWorld = function(u, v, zoom) view = {u, v, zoom} return true end}
+farm.scripts.OnClick(farm, "LeftButton")
+local long = ns.gatheringLoop
+assert(db.farm == "long" and #long.points == 55 and #long.nodes == 136)
+assert(view and math.abs(view[1] - (.3 + .1*589/1002)) < .00001 and view[3] > 10)
+assert(long.points[28].u == 747/1002 and long.points[28].v == 486/668, "bridge on the way east")
+assert(long.points[55].u == short.points[1].u and long.points[55].v == short.points[1].v)
+farm.scripts.OnClick(farm, "LeftButton")
+assert(not db.farm and not ns.gatheringLoop)
+
+local radios, filters = {}, {}
+MenuUtil = {CreateContextMenu = function(owner, generate)
+    local root = {CreateTitle = function() end, CreateDivider = function() end}
+    function root:CreateRadio(label, checked, click) radios[label] = {checked, click} end
+    function root:CreateCheckbox(label, checked, click) filters[label:sub(11, -3)] = {checked, click} end
+    generate(owner, root)
+end}
+farm.scripts.OnClick(farm, "RightButton")
+assert(radios[ns.L.FARM_OFF][1]())
+radios[ns.L.FARM_SHORT][2]()
+assert(radios[ns.L.FARM_SHORT][1]())
+filters.Cuivre[2]()
+assert(not filters.Cuivre[1]() and filters.Pacifique[1]() and #ns.gatheringLoop.nodes == 36)
+ns.InitGathering(db, draw)
+assert(#ns.gatheringLoop.nodes == 36, "character preferences survive login")
+for _, herb in ipairs({"Pacifique", "Terrestrine", "Feuillargent"}) do filters[herb][2]() end
+assert(#ns.gatheringLoop.nodes == 0 and #ns.gatheringLoop.points == 24, "line alone")
+filters.Cuivre[2]()
+assert(#ns.gatheringLoop.nodes == 28)
+print("World map buttons, Elwynn loops and per-character resource filters")

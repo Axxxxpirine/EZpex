@@ -33,9 +33,18 @@ widget.RegisterEvent = noop
 widget.EnableMouse = noop
 widget.SetFrameLevel = noop
 widget.SetClipsChildren = noop
+local chevrons = {}
 function widget:CreateTexture()
-    return {Show=noop, Hide=noop, SetSize=noop, SetColorTexture=noop, ClearAllPoints=noop, SetPoint=noop,
-        SetTexture=noop, SetVertexColor=noop}
+    local t = {owner=self, Show=widget.Show, Hide=widget.Hide, SetSize=noop, SetColorTexture=noop,
+        ClearAllPoints=noop, SetVertexColor=noop}
+    function t:SetTexture(path)
+        if self.owner.anchor == Minimap and path:find("chevron") then chevrons[#chevrons+1] = self end
+    end
+    function t:SetPoint(_, _, _, x, y) self.x, self.y = x, y end
+    function t:SetRotation(angle) self.angle = angle end
+    function t:SetSnapToPixelGrid(enabled) self.snap = enabled end
+    function t:SetTexelSnappingBias(bias) self.bias = bias end
+    return t
 end
 -- Only the turquoise core (draw sublevel 2) is checked; its dark casing follows it.
 function widget:CreateLine(_, _, _, sublevel)
@@ -62,6 +71,7 @@ local searches = 0
 local goal = {map = 0, x = 20, y = -200}
 local lastOrigin, pending
 local ns = {
+    JournalDB = {frames = {[1429] = {0, 442, -226, 424, -578}}}, -- Goldshire at (0, 0)
     Path = {
         Find = function(_, from, target, ready)
             searches = searches + 1
@@ -84,7 +94,7 @@ local ns = {
     InitMinimapButton = noop,
 }
 GetLocale = function() return "frFR" end
-for _, file in ipairs({"locale.lua", "navigation.lua", "style.lua", "minimap.lua", "client.lua"}) do
+for _, file in ipairs({"locale.lua", "navigation.lua", "style.lua", "minimap.lua", "mapbuttons.lua", "client.lua"}) do
     assert(loadfile(source .. "/" .. file))("EZpex", ns)
 end
 local function tick(seconds)
@@ -197,4 +207,79 @@ assert(searches==2,"one sustained deviation must trigger exactly one extra searc
 ns.ResetMinimapRoute()
 ns.UpdateMinimap(nil, false)
 assert(not lines[1].owner.shown, "minimap layer stayed visible after ResetMinimapRoute + hide")
+
+-- Independent circuit, including the stitched map and an empty quest log.
+local start = #mapLines + 1
+SlashCmdList.EZPEX("farm court")
+assert(mapLines[1].shown and mapLines[1].owner.shown and searches == 2)
+local first = mapLines[start]
+assert(near(first.x1, 500) and near(first.y1, -500) and near(first.x2, 505) and near(first.y2, -466))
+assert(#mapLines == start+22, "short circuit on OpenMap")
+ns.JournalPlan = function() return {} end
+frames[1].scripts.OnEvent(nil, "QUEST_LOG_UPDATE")
+playerNorth, playerWest, radius, facing, ignoreRotation = 0, 10, 100, 0, false
+local miniStart = #lines + 1
+tick(1)
+assert(not mapLines[1].shown and first.owner.shown and first.shown, "world circuit without quests")
+local edge = assert(lines[miniStart])
+assert(near(edge.x1,10) and near(edge.y1,0) and near(edge.x2,15) and near(edge.y2,34),
+    "fixed circuit must not start at the moving character")
+facing = math.pi/2
+tick(1/60)
+assert(near(edge.x1,0) and near(edge.y1,-10) and near(edge.x2,34) and near(edge.y2,-15))
+for i=miniStart,#lines do
+    local l = lines[i]
+    assert(not l.shown or (l.x1^2+l.y1^2 <= 94^2+.01 and l.x2^2+l.y2^2 <= 94^2+.01))
+end
+
+-- A chevron inside the rim must stay over the same ground, even when the
+-- clipped start of the polyline moves past a bend. Undo the minimap rotation.
+local function fixedArrows(zoom, turn, north, west)
+    local previous, checks = {}, 0
+    radius = zoom
+    for i=0,180 do
+        playerNorth, playerWest, facing = north + .04*i, west + .18*i, turn*i
+        tick(1/60)
+        local current = {}
+        for _, t in ipairs(chevrons) do
+            if t.owner.shown and t.shown then
+                local c, s = math.cos(facing)*radius/100, math.sin(facing)*radius/100
+                current[#current+1] = {north=playerNorth + t.y*c + t.x*s, west=playerWest - t.x*c + t.y*s,
+                    angle=t.angle + facing, inside=t.x^2+t.y^2 < 80^2}
+            end
+        end
+        for _, a in ipairs(previous) do
+            if a.inside then
+                local drift = math.huge
+                for _, b in ipairs(current) do
+                    if near(math.cos(a.angle-b.angle), 1) then
+                        drift = math.min(drift, math.sqrt((a.north-b.north)^2 + (a.west-b.west)^2))
+                    end
+                end
+                assert(drift < .00001, ("chevron drift %.6f yd on frame %d"):format(drift, i))
+                checks = checks + 1
+            end
+        end
+        previous = current
+    end
+    assert(checks > 300, "exercise visible arrows throughout the walk")
+end
+fixedArrows(100, 0, 54, 85)
+fixedArrows(55, .023, 54, 85)
+for _, t in ipairs(chevrons) do assert(t.snap == false and t.bias == 0, "allow subpixel movement") end
+OpenMapAPI = nil
+tick(.3)
+assert(not first.owner.shown, "no loop on an unrelated zone map")
+WorldMapFrame.GetMapID = function() return 1429 end
+canvas.GetWidth = function() return 1002 end
+canvas.GetHeight = function() return 668 end
+canvas.GetScale = function() return 3 end
+SlashCmdList.EZPEX("farm long")
+assert(first.owner.shown and near(first.x1,424) and near(first.y1,-442) and #mapLines == start+53)
+fixedArrows(75, -.015, -44, -340) -- east of the bridge
+SlashCmdList.EZPEX("farm short")
+assert(not mapLines[start+23].shown and first.shown, "hides the eastern extension")
+SlashCmdList.EZPEX("farm off")
+tick(1/60)
+assert(not edge.owner.shown and not first.owner.shown and not EZpexCharacter.farm)
 print("Live route on both maps, upcoming corners, zoom, rotation, transient deviation and seamless async reroute")

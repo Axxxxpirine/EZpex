@@ -48,7 +48,7 @@ local function clip(ax, ay, bx, by)
     local b2 = bx * bx + by * by
     if a2 <= CLIP_R2 and b2 <= CLIP_R2 then
         if ax == bx and ay == by then return end
-        return ax, ay, bx, by
+        return ax, ay, bx, by, 0
     end
     local dx, dy = bx - ax, by - ay
     local a = dx * dx + dy * dy
@@ -63,7 +63,11 @@ local function clip(ax, ay, bx, by)
     if lo < 0 then lo = 0 end
     if hi > 1 then hi = 1 end
     if lo >= hi then return end
-    return ax + lo * dx, ay + lo * dy, ax + hi * dx, ay + hi * dy
+    -- Preserve shared vertices exactly. Reconstructing an unclipped endpoint
+    -- can introduce rounding differences that look like a break in the line.
+    if lo > 0 then ax, ay = ax + lo * dx, ay + lo * dy end
+    if hi < 1 then bx, by = bx - (1 - hi) * dx, by - (1 - hi) * dy end
+    return ax, ay, bx, by, lo
 end
 
 local function available(n)
@@ -87,9 +91,11 @@ local function project(p, x, y, c, s)
     return east * c + north * s, north * c - east * s
 end
 
-local function emitSegment(ax0, ay0, bx0, by0, w, h)
-    local ax, ay, bx, by = clip(ax0, ay0, bx0, by0)
-    if ax then painter:segment(ax * w, ay * h, bx * w, by * h) end
+local function emitSegment(target, ax0, ay0, bx0, by0, w, h, distance, length)
+    local ax, ay, bx, by, lo = clip(ax0, ay0, bx0, by0)
+    if ax then
+        target:segment(ax * w, ay * h, bx * w, by * h, distance and distance + lo * length)
+    end
 end
 
 local function rotateEnabled()
@@ -97,24 +103,71 @@ local function rotateEnabled()
     return GetCVar("rotateMinimap") == "1"
 end
 
-function ns.UpdateMinimap(walk, manual)
-    if not walk or not walk.visible or not Minimap or not C_Minimap or not C_Minimap.GetViewRadius or not Minimap:IsVisible() then
-        hideRoute()
+local farmLayer, farmPainter, lastLoop, farmX, farmY, farmRadius, farmFacing, farmW, farmH
+local function hideGathering()
+    if lastLoop then farmLayer:Hide() end
+    lastLoop = nil
+end
+
+-- A closed circuit has no moving head or destination. Clip its segments
+-- against the minimap without adding a line from the player to Goldshire.
+local function drawGathering(loop, x, y, radius, facing, w, h)
+    if x < loop.minX - radius or x > loop.maxX + radius
+        or y < loop.minY - radius or y > loop.maxY + radius then
+        hideGathering()
         return
     end
-    local route, head = walk.points, walk.head
-    local x, y, map = head.x, head.y, head.map
+    if lastLoop == loop and x == farmX and y == farmY and radius == farmRadius
+        and facing == farmFacing and w == farmW and h == farmH then return end
+    if not farmLayer then
+        farmLayer = CreateFrame("Frame", nil, Minimap)
+        farmLayer:SetAllPoints(Minimap)
+        farmLayer:EnableMouse(false)
+        farmPainter = ns.NewRoutePainter(farmLayer, "CENTER", ns.RouteStyle.minimap)
+    end
+    lastLoop, farmX, farmY, farmRadius, farmFacing, farmW, farmH = loop, x, y, radius, facing, w, h
+    local c, s = cos(facing) / radius, sin(facing) / radius
+    local ax, ay = project(loop.points[1], x, y, c, s)
+    farmPainter:begin()
+    -- Measure from Goldshire, including the parts outside the circular view.
+    -- The rim moves with the player and cannot anchor the arrow pattern.
+    local distance = 0
+    for i = 2, #loop.points do
+        local bx, by = project(loop.points[i], x, y, c, s)
+        local dx, dy = (bx - ax) * w, (by - ay) * h
+        local length = sqrt(dx * dx + dy * dy)
+        emitSegment(farmPainter, ax, ay, bx, by, w, h, distance, length)
+        distance = distance + length
+        ax, ay = bx, by
+    end
+    farmPainter:finish(true)
+    if not farmLayer:IsShown() then farmLayer:Show() end
+end
+
+function ns.UpdateMinimap(walk, manual, loop, px, py, playerMap)
+    if loop and (not px or not py or playerMap ~= loop.points[1].map) then loop = nil end
+    if (not loop and not (walk and walk.visible)) or not Minimap or not C_Minimap
+        or not C_Minimap.GetViewRadius or not Minimap:IsVisible() then
+        hideRoute()
+        hideGathering()
+        return
+    end
     local radius = available(C_Minimap.GetViewRadius())
     local facing = 0
     if rotateEnabled()
         and not (C_Minimap.IsRotateMinimapIgnored and C_Minimap.IsRotateMinimapIgnored()) then
         facing = available(GetPlayerFacing())
     end
-    if not map or not radius or radius <= 0 or not facing then
+    if not radius or radius <= 0 or not facing then
         hideRoute()
+        hideGathering()
         return
     end
     local w, h = Minimap:GetWidth() * 0.5, Minimap:GetHeight() * 0.5
+    if loop then drawGathering(loop, px, py, radius, facing, w, h) else hideGathering() end
+    if not walk or not walk.visible or not walk.head.map then hideRoute() return end
+    local route, head = walk.points, walk.head
+    local x, y, map = head.x, head.y, head.map
     local nextIndex, hz = walk.nextIndex, head.z
     if lastRoute == walk and lastIndex == nextIndex and lastZ == hz and lastX == x and lastY == y and lastMap == map
         and lastRadius == radius and lastFacing == facing and lastW == w and lastH == h and lastManual == manual then
@@ -143,10 +196,10 @@ function ns.UpdateMinimap(walk, manual)
     local startX, startY = 0, 0
     if walk.join then
         startX, startY = project(walk.join, x, y, c, s)
-        emitSegment(0, 0, startX, startY, w, h)
+        emitSegment(painter, 0, 0, startX, startY, w, h)
     end
     local nextPx, nextPy = project(route[nextIndex], x, y, c, s)
-    emitSegment(startX, startY, nextPx, nextPy, w, h)
+    emitSegment(painter, startX, startY, nextPx, nextPy, w, h)
     local prevIdx, prevPx, prevPy = nextIndex, nextPx, nextPy
     for k = 1, nearbyCount do
         local i = nearby[k]
@@ -158,7 +211,7 @@ function ns.UpdateMinimap(walk, manual)
                 ax0, ay0 = project(route[i - 1], x, y, c, s)
             end
             local bx0, by0 = project(route[i], x, y, c, s)
-            emitSegment(ax0, ay0, bx0, by0, w, h)
+            emitSegment(painter, ax0, ay0, bx0, by0, w, h)
             prevIdx, prevPx, prevPy = i, bx0, by0
         end
     end

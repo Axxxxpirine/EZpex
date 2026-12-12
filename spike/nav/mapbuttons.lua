@@ -1,7 +1,7 @@
 -- Round buttons in the world map's top-left corner: the nearest ammunition
 -- vendor, the nearest class trainer and, for hunters, the nearest pet trainer
 -- become the GPS goal (ns.GoToAmmoVendor, ns.GoToClassTrainer,
--- ns.GoToPetTrainer in client.lua).
+-- ns.GoToPetTrainer in client.lua). The herb button toggles a separate loop.
 local _, ns = ...
 local L = ns.L
 local unpack = unpack or table.unpack
@@ -16,7 +16,200 @@ local CLASS_CIRCLES = "Interface\\TargetingFrame\\UI-Classes-Circles"
 local TRAINER_FALLBACK = "Interface\\Icons\\INV_Misc_Book_11"
 local PET_ICON = "Interface\\Icons\\Ability_Hunter_BeastTraining"
 
-local holder, ammo, trainer, pet
+local holder, ammo, trainer, pet, farm
+
+-- Elwynn routes, in the 1002 x 668 coordinate grid of the original map.
+-- Both leave Goldshire to the north and share the western and southern legs.
+local west = {
+    {424,442}, {429,408}, {412,382}, {407,358}, {372,380}, {350,388}, {321,380}, {305,394},
+    {293,416}, {305,444}, {326,450}, {350,450}, {356,472}, {388,483}, {399,504}, {422,529},
+    {432,562}, {467,566}, {504,562}, {516,540},
+}
+local returns = {
+    short = {
+        {508,497}, {474,495}, {444,477}, {424,442},
+    },
+    long = {
+        {551,542}, {584,524}, {609,518}, {629,524}, {662,533}, {696,532}, {731,520}, {747,486},
+        {774,506}, {809,527}, {852,542}, {885,530}, {876,481}, {867,437}, {859,408}, {830,379},
+        {808,375}, {786,401}, {773,441}, {745,441}, {721,438}, {705,420}, {674,411}, {645,424},
+        {622,407}, {616,367}, {590,380}, {575,405}, {596,436}, {588,458}, {543,472}, {508,467},
+        {475,465}, {450,459}, {424,442},
+    },
+}
+
+-- Possible spawns within 19 grid units of either route, grouped by return leg.
+-- Source: https://playfulls.com/professions/zones/elwynn-forest
+local resources = {
+    {key = "ROOT", color = "cd9cff",
+        both = {
+            {284,432}, {291,389}, {309,371}, {502,567}, {507,573}, {509,563}, {515,542},
+        },
+        short = {
+            {507,494},
+        },
+        long = {
+            {558,546}, {575,526}, {588,377}, {589,527}, {796,502}, {822,361}, {830,533}, {845,542},
+            {852,391}, {860,537},
+        },
+    },
+    {key = "BLOOM", color = "fffdea",
+        both = {
+            {352,388}, {358,464}, {400,510}, {410,359}, {429,408}, {439,474}, {463,577}, {491,556},
+        },
+        short = {
+            {469,497},
+        },
+        long = {
+            {555,537}, {602,502}, {622,417}, {625,388}, {630,520}, {640,426}, {642,437}, {659,522},
+            {665,422}, {685,544}, {707,410}, {772,510}, {790,390}, {790,536}, {861,407}, {862,436},
+            {873,475}, {886,515}, {886,542},
+        },
+    },
+    {key = "LEAF", color = "87fd8c",
+        both = {
+            {303,445}, {308,383}, {315,446}, {329,363}, {342,387}, {350,448}, {352,473}, {370,387},
+            {392,486}, {399,356}, {402,499}, {412,383}, {414,347}, {415,369}, {424,530}, {429,561},
+            {472,564}, {499,540}, {529,534},
+        },
+        long = {
+            {509,462}, {539,471}, {563,446}, {577,402}, {605,437}, {607,408}, {618,528}, {629,361},
+            {645,418}, {665,540}, {674,400}, {708,422}, {736,450}, {754,506}, {774,422}, {791,519},
+            {806,363}, {813,537}, {842,379}, {859,554}, {874,488}, {875,433}, {876,525}, {895,532},
+        },
+    },
+    {key = "COPPER", color = "ff893c",
+        both = {
+            {282,399}, {301,402}, {315,377}, {344,484}, {383,475}, {390,522}, {401,531}, {402,525},
+            {404,521}, {407,534}, {407,538}, {408,548}, {409,516}, {410,350}, {412,553}, {415,530},
+            {417,514}, {418,520}, {418,536}, {420,525}, {502,566}, {513,539}, {515,559},
+        },
+        short = {
+            {438,494}, {455,484}, {475,492}, {505,494}, {521,510},
+        },
+        long = {
+            {514,452}, {541,549}, {559,542}, {564,529}, {574,380}, {575,526}, {595,526}, {598,518},
+            {602,436}, {604,426}, {608,353}, {615,362}, {623,350}, {624,424}, {725,435}, {741,517},
+            {746,422}, {789,504}, {805,534}, {827,367}, {836,538}, {855,544}, {859,529}, {871,403},
+            {615,350}, {621,359},
+        },
+    },
+}
+
+local ELWYNN = 1429
+local labels = {short = L.FARM_SHORT, long = L.FARM_LONG, off = L.FARM_OFF}
+local db, redraw
+
+-- Convert once on selection. The artwork uses the Classic frame, like frame 0
+-- in journal.lua. The same world points work on OpenMap and the minimap.
+local function rebuild()
+    ns.gatheringLoop = nil
+    local key = db.farm
+    if not returns[key] then return end
+    local frame = ns.JournalDB.frames[ELWYNN]
+    if not frame then return end
+    local loop = {zone = ELWYNN, points = {}, nodes = {}}
+    local function append(list, raw, color)
+        if not raw then return end
+        for _, pair in ipairs(raw) do
+            local u, v = pair[1] / 1002, pair[2] / 668
+            list[#list + 1] = {map = frame[1], x = frame[2] + v * (frame[3] - frame[2]),
+                y = frame[4] + u * (frame[5] - frame[4]), u = u, v = v, color = color}
+        end
+    end
+    append(loop.points, west)
+    append(loop.points, returns[key])
+    local start = loop.points[1]
+    loop.minX, loop.maxX, loop.minY, loop.maxY = start.x, start.x, start.y, start.y
+    for _, p in ipairs(loop.points) do
+        loop.minX, loop.maxX = math.min(loop.minX, p.x), math.max(loop.maxX, p.x)
+        loop.minY, loop.maxY = math.min(loop.minY, p.y), math.max(loop.maxY, p.y)
+    end
+    for _, res in ipairs(resources) do
+        if not db.farmHidden[res.key] then
+            local rgb = {}
+            for byte in res.color:gmatch("..") do rgb[#rgb + 1] = tonumber(byte, 16) / 255 end
+            append(loop.nodes, res.both, rgb)
+            append(loop.nodes, res[key], rgb)
+        end
+    end
+    ns.gatheringLoop = loop
+end
+
+function ns.InitGathering(settings, draw)
+    db, redraw = settings, draw
+    if not returns[db.farm] then db.farm = nil end
+    if type(db.farmHidden) ~= "table" then db.farmHidden = {} end
+    rebuild()
+end
+
+-- OpenMap can already have Elwynn underneath the view while the circuit is
+-- off screen. Fit the selected loop with room for the map controls.
+local function showCircuit(loop)
+    local map = WorldMapFrame
+    if not (map and map:IsShown() and map.GetMapID) or (InCombatLockdown and InCombatLockdown()) then return end
+    local api = OpenMapAPI
+    if api and api.major == 1 and api.WorldFromMap and api.ShowWorld and api.IsStitched() then
+        local frame = ns.JournalDB.frames[loop.zone]
+        local width, height = frame[4] - frame[5], frame[2] - frame[3]
+        local l, t = api.WorldFromMap(loop.zone, (frame[4] - loop.maxY) / width, (frame[2] - loop.maxX) / height)
+        local r, b = api.WorldFromMap(loop.zone, (frame[4] - loop.minY) / width, (frame[2] - loop.minX) / height)
+        if l and r and r > l and b > t then
+            if api.ShowWorld((l+r)/2, (t+b)/2, .75 / math.max(r-l, b-t)) then return end
+        end
+    end
+    if map:GetMapID() == loop.zone then return end
+    if C_Map and C_Map.OpenWorldMap then pcall(C_Map.OpenWorldMap, loop.zone)
+    elseif map.SetMapID then pcall(map.SetMapID, map, loop.zone) end
+end
+
+function ns.SelectGathering(key)
+    if not db then return end
+    if key == "" then key = db.farm == "short" and "long" or (db.farm == "long" and "off" or "short") end
+    if not labels[key] then return end
+    db.farm = returns[key] and key or nil
+    rebuild()
+    if ns.gatheringLoop then showCircuit(ns.gatheringLoop) end
+    redraw()
+    return labels[key]
+end
+
+local function farmTip(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(L.FARM_TITLE)
+    GameTooltip:AddLine(labels[db and db.farm or "off"], .55, 1, .6)
+    GameTooltip:AddLine(L.FARM_CLICK, .85, .77, .55)
+    GameTooltip:Show()
+end
+
+local function farmClick(self, mouse)
+    if not db then return end
+    if mouse ~= "RightButton" then
+        ns.SelectGathering("")
+        farmTip(self)
+        return
+    end
+    if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
+    GameTooltip:Hide()
+    MenuUtil.CreateContextMenu(self, function(_, root)
+        root:CreateTitle(L.FARM_TITLE)
+        for _, key in ipairs({"short", "long", "off"}) do
+            root:CreateRadio(labels[key], function() return (db.farm or "off") == key end,
+                function() ns.SelectGathering(key) end)
+        end
+        root:CreateDivider()
+        root:CreateTitle(L.FARM_NODES)
+        for _, res in ipairs(resources) do
+            local key = res.key
+            root:CreateCheckbox("|cff" .. res.color .. L["FARM_" .. key] .. "|r",
+                function() return not db.farmHidden[key] end, function()
+                    db.farmHidden[key] = not db.farmHidden[key] or nil
+                    rebuild()
+                    redraw()
+                end)
+        end
+    end)
+end
 
 local function public(value)
     if issecretvalue and issecretvalue(value) then return nil end
@@ -107,19 +300,25 @@ local function refresh()
     end
     pet:ClearAllPoints()
     pet:SetPoint("TOPLEFT", trainer, "BOTTOMLEFT", 0, -GAP)
+    farm:ClearAllPoints()
+    farm:SetPoint("TOPLEFT", pet:IsShown() and pet or trainer, "BOTTOMLEFT", 0, -GAP)
 end
 
 function ns.InitMapButtons()
     local map = WorldMapFrame
     if holder or not (map and map.ScrollContainer and map.HookScript) then return end
     holder = CreateFrame("Frame", "EZpexMapButtons", map)
-    holder:SetSize(SIZE, 3 * SIZE + 2 * GAP)
+    holder:SetSize(SIZE, 4 * SIZE + 3 * GAP)
     holder:SetScale(SCALE)
     ammo = button("EZpexMapAmmoButton", L.MAP_AMMO, function() ns.GoToAmmoVendor() end)
     ammo:SetPoint("TOPLEFT", holder, "TOPLEFT")
     trainer = button("EZpexMapTrainerButton", L.MAP_TRAINER, function() ns.GoToClassTrainer() end)
     pet = button("EZpexMapPetButton", L.MAP_PET, function() ns.GoToPetTrainer() end)
     pet.Icon:SetTexture(PET_ICON)
+    farm = button("EZpexMapFarmButton", L.FARM_TITLE, farmClick)
+    farm:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    farm.Icon:SetTexture("Interface\\Icons\\Trade_Herbalism")
+    farm:SetScript("OnEnter", farmTip)
     map:HookScript("OnShow", refresh)
     if map:IsShown() then refresh() end
 end
