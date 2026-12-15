@@ -401,6 +401,35 @@ for _, step in ipairs(route) do
 end
 assert(talks == 2, "the two people to talk to: " .. talks)
 objects[92679] = nil
+-- Southshore, 15.12.2026: Polestar kept only the 8 best drop rates of Turtle
+-- Meat (Tanaris, the Hinterlands...), not the Snapjaws of Hillsbrad (29 %),
+-- so the route went first to Dalaran, 1 000 yd away, to hand in "An Alarming
+-- Request". questie_sources.py adds QuestieDB's other droppers.
+local hb = assert(db.liveFrames[1424], "no live frame for Hillsbrad")
+local function hillsbrad(u, v)
+    return {map = hb[1], x = hb[2] + (hb[3] - hb[2]) * v / 100, y = hb[4] + (hb[5] - hb[4]) * u / 100}
+end
+local hasSnapjaw = false
+for _, ref in ipairs(db.items[3712][2]) do hasSnapjaw = hasSnapjaw or ref == 2408 end
+assert(hasSnapjaw, "Turtle Meat lacks the Snapjaws of Hillsbrad: run questie_sources.py on the build")
+level = 31
+rows = {quest(555), quest(92432)}
+objects[555] = {
+    {type = "item", objectID = 3712, text = "Viande de tortue : 0/10", numFulfilled = 0, numRequired = 10, finished = false},
+    {type = "item", objectID = 3713, text = "Epices apaisantes : 0/1", numFulfilled = 0, numRequired = 1, finished = false}}
+objects[92432], ready[92432] = {}, true
+local southshore = hillsbrad(45.9, 49.8)
+route = ns.JournalPlan(southshore, 2)
+local first = route[1]
+assert(first and first.questID == 555 and first.kind == "objective" and first.point.uiMapID == 1424,
+    "Southshore: the first stop is not the turtles of Hillsbrad: " .. tostring(first and first.title))
+local yards = math.sqrt((first.point.x - southshore.x)^2 + (first.point.y - southshore.y)^2)
+assert(yards < 400, ("the nearest Snapjaw is %.0f yd away"):format(yards))
+local modera
+for _, step in ipairs(route) do if step.questID == 92432 then modera = step end end
+assert(modera and modera.title == "Rendre à Image de l'archimage Modera", "Modera's name in French: " .. tostring(modera and modera.title))
+print(("Austrivage, niveau 31 : %s à %.0f yd, puis %s"):format(first.title, yards, modera.title))
+objects[555], objects[92432], ready[92432] = nil, nil, nil
 rows = {}
 level = 22
 print("Journal vérifié : seuil, livraisons, progression, cibles, coordonnées, précédences et ordre de la tournée.")

@@ -12,6 +12,7 @@ from journal_data import build_journal_data, build_lang_names
 from locales import TRANSLATED, localized_notes
 from media_data import build_media
 from merge import merge
+from questie_sources import complete as complete_sources
 from travel_data import build_travel
 
 
@@ -97,7 +98,7 @@ def build(addons, stage):
                 shutil.copyfile(nav / notice, target / notice)
         else:
             entries += ["## SavedVariablesPerCharacter: EZpexCharacter", *localized_notes(),
-                        "## Version: 0.4.8"]
+                        "## Version: 0.4.9"]
             entries.append("terrain.lua")
         for source in scripts(toc):
             checksum = terrain_files.pop(source, None)
@@ -143,6 +144,8 @@ def main():
         stage.mkdir()
         build(addons, stage)
         merge(stage)
+        # Polestar keeps 8 droppers per item; QuestieDB brings back the others.
+        complete_sources(stage / "EZpex", addons)
         stage.replace(dest)
     print(dest)
 

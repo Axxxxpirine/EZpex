@@ -159,6 +159,8 @@ lua spike/nav/glyph_test.lua /chemin/vers/build
 | `spike/nav/media_data.py` | Génère les textures TGA à l'assemblage |
 | `spike/nav/package.py` | Assemble l'addon depuis Polestar |
 | `spike/nav/merge.py` | Regroupe le terrain et les langues dans l'addon principal |
+| `spike/nav/questie_sources.py` | Complète les mobs qui lâchent chaque objet et les noms traduits depuis QuestieDB |
+| `spike/nav/questie_db.py` | Lit les données que QuestieDB range dans son fichier TOC |
 | `.superpowers/brainstorm/` | Maquettes : suivi et GPS, planche des styles de tracé |
 
 ## Licences
@@ -166,5 +168,7 @@ lua spike/nav/glyph_test.lua /chemin/vers/build
 L'addon assemblé inclut du code et des données de Polestar, sous GPL-3.0, avec leurs licences et crédits : `LICENSE` et `CREDITS.md` à la racine, `Nav/LICENSE` pour le terrain, `Lang/LICENSE-<langue>.txt` et `Lang/CREDITS-<langue>.md` pour les traductions.
 
 La liste des maîtres des familiers (`spike/nav/services_data.py`) reprend celle de Questie et les positions de QuestieDB, tous deux sous GPL-3.0.
+
+Polestar ne garde que les 8 mobs qui lâchent le plus souvent chaque objet, où qu'ils soient. `spike/nav/questie_sources.py` ajoute les autres depuis QuestieDB (GPL-3.0) : les mobs de sa liste, avec un taux d'au moins 5 % dans sa table Wowhead (ou sans taux connu, si l'objet a au plus 20 sources), leurs positions et les noms qui manquent dans les fichiers de langue. `package.py` l'applique à la fin de l'assemblage ; on peut aussi le lancer sur un dossier EZpex déjà assemblé : `python3 spike/nav/questie_sources.py <dossier EZpex>`. QuestieDB doit être installé dans le dossier AddOns.
 
 Le code d'EZpex est sous licence GNU GPL-3.0 (fichier `LICENSE`). Le dépôt ne contient pas les données de Polestar : l'assemblage les extrait d'une installation locale. Version publiée : [EZpex sur CurseForge](https://www.curseforge.com/wow/addons/ezpex).
