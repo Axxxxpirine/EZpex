@@ -167,6 +167,25 @@ function ns.TravelEvent(event, player, saved)
     end
 end
 
+-- Only try a local walk across a single ordinary border. The planner's
+-- nearProbe excludes sealed areas and approach chains. Keep its original
+-- legs for fallback, including the arrival radii of both crossing ends.
+local function shortcutLimit(legs, straight)
+    if not straight or not legs or #legs ~= 3 then return end
+    local a, b, c = legs[1], legs[2], legs[3]
+    if a.kind ~= "walk" or b.kind ~= "walk" or c.kind ~= "walk"
+        or not a.waypoint or not b.crossing or not b.handmade then return end
+    -- Compare the measured walk with the planner's walking estimate, allowing
+    -- for cutting both corners at each waypoint's arrival radius.
+    local via = 0
+    for _, leg in ipairs(legs) do
+        if not leg.yards then return end
+        via = via + leg.yards - 2 * (leg.radius or 0)
+    end
+    -- Skip marginal detours. Allow the usual 25% for bends in the terrain.
+    if straight * 1.25 < via then return via end
+end
+
 local function plan(player, target, saved, inn, name, dead, speed)
     local faction = read(UnitFactionGroup, "player")
     local data = planner.Nav.GetTravelData()
@@ -183,7 +202,9 @@ local function plan(player, target, saved, inn, name, dead, speed)
         local item = portals[i].item
         if item and itemCount(item) > 0 then items[item] = true end
     end
-    return planner.Nav.PlanRoute({
+    local probe = { reach = 1500 }
+    local legs = planner.Nav.PlanRoute({
+        nearProbe = probe,
         c = player.map, wx = player.x, wy = player.y, z = player.z,
         map = player.uiMapID or read(C_Map and C_Map.GetBestMapForUnit, "player"),
         target = { c = target.map, wx = target.x, wy = target.y, z = target.z, map = target.uiMapID },
@@ -193,10 +214,21 @@ local function plan(player, target, saved, inn, name, dead, speed)
         hearth = inn and { c = inn.map, wx = inn.x, wy = inn.y, z = inn.z, map = inn.uiMapID, name = name },
         hearthName = name,
     })
+    return legs, shortcutLimit(legs, probe.yards)
+end
+
+-- The normal asynchronous walker makes the measurement, with the player's
+-- floor and faction. Never show a failed or longer shortcut as the route.
+function ns.UseCrossing(target, walk)
+    if not cached or not cached.limit or not same(target, cached.target) then return false end
+    if walk and not walk.points.coarse and walk.suffix[1] < cached.limit then return false end
+    cached.limit = nil
+    return true
 end
 
 local rides = { boat = true, zeppelin = true, airship = true, tram = true }
 local function step(player, target, journey, now, moving)
+    if journey.limit and player.map == target.map then return target, nil, "walk" end
     local steps = journey.legs
     while steps and steps[journey.index] do
         local leg = steps[journey.index]
@@ -273,8 +305,9 @@ function ns.TravelLeg(player, target, allowHearth, saved)
     local inn, name
     if allowHearth and not dead and hearthReady() then inn, name = boundInn(saved) end
     local function renew()
+        local legs, limit = plan(player, target, saved, inn, name, dead, speed)
         cached = { saved = saved, target = target, inn = inn, name = name, dead = dead, speed = speed,
-            origin = player, since = now, index = 1, legs = plan(player, target, saved, inn, name, dead, speed) }
+            origin = player, since = now, index = 1, legs = legs, limit = limit }
     end
     local changed = not cached or cached.saved ~= saved or not same(cached.target, target)
     if not changed then

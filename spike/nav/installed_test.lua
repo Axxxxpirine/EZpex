@@ -206,5 +206,48 @@ driver.scripts.OnEvent(driver,"QUEST_TURNED_IN",93)
 driver.scripts.OnUpdate(driver,1)
 flush()
 assert(atDaltry(),"after handing in to Grual, route to Daltry before leaving Darkshire")
+
+-- Alterac 39.1,93.8: the walk to Modera used to end at the lake (699,-0.9),
+-- 1,173 yd away, even though the terrain joins the player to the NPC directly.
+held = {{questID=92432,title="Une requête alarmante",level=33,isComplete=true}}
+env.C_QuestLog.IsComplete=function(id) return id==92432 end
+env.C_QuestLog.IsOnQuest=env.C_QuestLog.IsComplete
+env.C_QuestLog.GetLogIndexForQuestID=function(id) return id==92432 and 1 end
+env.C_Map.GetBestMapForUnit=function() return 1416 end
+env.UnitLevel=function() return 33 end
+bounds=db.frames[1416]
+px,py=world(.391,.938)
+ns.FocusQuest(92432)
+flush()
+local function atModera()
+    return endpoint and math.abs(endpoint.x-401.1)<4 and math.abs(endpoint.y-568.8)<4
+end
+assert(atModera(),"Alterac: the walk must reach Modera instead of the lake")
+assert(not contains("Suivre le passage"),"stale passage caption on the direct walk")
+driver.scripts.OnUpdate(driver,4)
+flush()
+assert(atModera(),"travel refresh lost the walk to Modera")
+-- When the terrain rules out the shortcut, use the original crossing once.
+local realFind=ns.Path.Find
+for _,failure in ipairs({"offmesh","long"}) do
+    local attempts=0
+    ns.Path.Find=function(mapID,from,to,done,options)
+        if math.abs(to.x-401.1)<4 then
+            attempts=attempts+1
+            assert(attempts==1,"loop while falling back to the crossing")
+            if failure=="offmesh" then return done(nil,"offmesh") end
+            return done({from,{map=0,x=3000,y=0},to},6000)
+        end
+        return realFind(mapID,from,to,done,options)
+    end
+    ns.TravelEvent("PLAYER_BIND_CHANGED",nil,env.EZpexCharacter.travel)
+    ns.FocusQuest(92432)
+    flush()
+    driver.scripts.OnUpdate(driver,4)
+    flush()
+    assert(attempts==1 and endpoint and math.abs(endpoint.x-699)<1 and math.abs(endpoint.y+.9)<1
+        and contains("Suivre le passage"),"lost the crossing after a "..failure.." shortcut")
+end
+ns.Path.Find=realFind
 ns.CloseRuntime()
 print("OK: installé, rendu hors seuil de la quête 66, détour sur la carte, reprise, réglages")

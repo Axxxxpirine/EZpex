@@ -98,7 +98,7 @@ def build(addons, stage):
                 shutil.copyfile(nav / notice, target / notice)
         else:
             entries += ["## SavedVariablesPerCharacter: EZpexCharacter", *localized_notes(),
-                        "## Version: 0.4.9"]
+                        "## Version: 0.4.10"]
             entries.append("terrain.lua")
         for source in scripts(toc):
             checksum = terrain_files.pop(source, None)

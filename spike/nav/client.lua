@@ -283,6 +283,7 @@ local function updateTracker()
     })
 end
 
+local refreshTravel
 local function onRoute(points, reason, _, target)
     routeUpdated = true
     local returnedToPath = replacingDeviation and walk and walk.visible and not walk.offPath
@@ -291,9 +292,13 @@ local function onRoute(points, reason, _, target)
         retrySpawn = nil
     end
     if returnedToPath then return end
+    local nextWalk = ns.NewWalkProgress(points)
+    if ns.UseCrossing and ns.UseCrossing(walkTarget, nextWalk) then
+        return refreshTravel(true)
+    end
     spawnReached = points and target ~= nil and not manual and not samePoint(target, walkTarget) and target or nil
     route = points
-    walk = ns.NewWalkProgress(points)
+    walk = nextWalk
     if walk then walk:update(playerWorldCoordinates()) end
     routeError = nil
     retry = false
@@ -330,7 +335,7 @@ local function preferSpawn(leg, spares, preferred)
     return leg, spares
 end
 
-local function refreshTravel(force, pos)
+refreshTravel = function(force, pos)
     travelAge = 0
     if pos == nil then pos = playerPosition() end
     local goal = manual or (current and current.point)
