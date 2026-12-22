@@ -235,6 +235,21 @@ local function plan(player, target, saved, inn, name, dead, speed)
     return legs, shortcutLimit(legs, probe.yards)
 end
 
+-- The way from one stop of the hand-in tour to the next: {from, to, walk} for
+-- each walk, flight, boat... nil when no way is known.
+function ns.PlanPieces(from, to, saved)
+    saved = saved or {}
+    local legs, limit = plan(from, to, saved, nil, nil, false, 7)
+    if not legs or #legs == 0 then return end
+    local out = {}
+    for i = limit and 3 or 1, #legs do
+        local leg = legs[i]
+        out[#out + 1] = {from = #out == 0 and from or world(leg.from), to = i == #legs and to or world(leg.to),
+            walk = leg.kind == "walk"}
+    end
+    return out
+end
+
 -- The normal asynchronous walker makes the measurement, with the player's
 -- floor and faction. Never show a failed or longer shortcut as the route.
 function ns.UseCrossing(target, walk)

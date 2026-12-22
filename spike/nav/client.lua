@@ -59,7 +59,8 @@ local function playerPosition()
     if z == 0 then z = nil end
     if not z and floorFollower then
         local indoors = read(IsIndoors)
-        floorFollower:update(map, x, y, indoors == true or indoors == 1)
+        mapID = mapID or read(C_Map.GetBestMapForUnit, "player")
+        floorFollower:update(map, x, y, indoors == true or indoors == 1, ns.IsUnderground(mapID))
         z, floors = floorFollower:height()
     end
     return {map = map, x = x, y = y, z = z, floors = floors,
@@ -157,7 +158,7 @@ end
 -- The hand-in tour: every stop numbered in visiting order, and the walks from
 -- one to the next. The walk to the first stop is the live route.
 local tour, tourChanged
-local tourLayer, tourPainter, tourLabels, tourShown = nil, nil, {}, false
+local tourLayer, tourPainter, ridePainter, tourLabels, tourShown = nil, nil, nil, {}, false
 local tourMap, tourAPI, tourArt, tourW, tourH, tourScale
 local STOP_GAP = 16 -- screen pixels: consecutive stops closer than this share one label
 local function drawTour(map, canvas, mapID, api, art, w, h, scale)
@@ -175,6 +176,7 @@ local function drawTour(map, canvas, mapID, api, art, w, h, scale)
         tourLayer:SetAllPoints(canvas)
         tourLayer:EnableMouse(false)
         tourPainter = ns.NewRoutePainter(tourLayer, "TOPLEFT", ns.RouteStyle.map)
+        ridePainter = ns.NewRoutePainter(tourLayer, "TOPLEFT", ns.RouteStyle.map)
     end
     tourShown, tourChanged = true, false
     tourMap, tourAPI, tourArt, tourW, tourH, tourScale = mapID, api, art, w, h, scale
@@ -188,19 +190,27 @@ local function drawTour(map, canvas, mapID, api, art, w, h, scale)
         if u and v then return u * w, -v * h, api ~= nil or (fraction(u) and fraction(v)) end
     end
     tourPainter:begin(scale)
-    for _, leg in ipairs(tour.legs) do
+    ridePainter:begin(scale)
+    local function line(target, points)
         local px, py
-        for _, point in ipairs(leg.points) do
+        for _, point in ipairs(points) do
             local x, y = project(point)
             -- Off a zone map, keep only what can cross it: its frame clips the rest.
-            if px and x and (px ~= x or py ~= y) and (api or (math.max(px, x) >= 0 and math.min(px, x) <= w
-                and math.min(py, y) <= 0 and math.max(py, y) >= -h)) then
-                tourPainter:segment(px, py, x, y)
+            if px and x and (px ~= x or py ~= y) and (api or (max(px, x) >= 0 and min(px, x) <= w
+                and min(py, y) <= 0 and max(py, y) >= -h)) then
+                target:segment(px, py, x, y)
             end
             px, py = x, y
         end
     end
+    for _, leg in ipairs(tour.legs) do
+        for _, piece in ipairs(leg.pieces) do
+            if piece.points then line(tourPainter, piece.points)
+            elseif piece.from.map == piece.to.map then line(ridePainter, {piece.from, piece.to}) end
+        end
+    end
     tourPainter:finish("tour")
+    ridePainter:finish("ride")
     local used, gap = 0, STOP_GAP / scale
     local first, last, fx, fy
     local function flush()
@@ -484,7 +494,7 @@ local function refreshTour(steps)
     if not ns.NewTour then return end
     tour = tour or ns.NewTour(ns.Path, function()
         return {profile = read(UnitFactionGroup, "player")}
-    end, function() tourChanged = true end)
+    end, function() tourChanged = true end, ns.PlanPieces and function(a, b) return ns.PlanPieces(a, b, db.travel) end)
     local stops = {}
     for _, step in ipairs(steps) do if step.point then stops[#stops + 1] = step.point end end
     tour:set(stops)

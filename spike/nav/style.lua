@@ -266,6 +266,11 @@ local function tour(p, k)
     stampAlong(p, 60 * k, 30 * k, "arrow", 10 * k, GOLD, 1, true)
 end
 
+-- A flight, a boat, or a way not known on foot: faint dots, never a path to walk.
+local function ride(p, k)
+    stampAlong(p, 14 * k, 7 * k, "dot", 3 * k, GOLD, .6)
+end
+
 -- Numbered stop. The frame counters the zoom of the canvas itself, so its
 -- text keeps a real font size at any depth.
 function ns.NewStopLabel(parent)
@@ -373,8 +378,8 @@ function DRAW.fondu(p, k)
     end
 end
 
--- kind: "gathering", "tour", or nil for the quest/GPS route in its theme.
-local KINDS = {gathering = gathering, tour = tour}
+-- kind: "gathering", "tour", "ride", or nil for the quest/GPS route in its theme.
+local KINDS = {gathering = gathering, tour = tour, ride = ride}
 function Painter:finish(kind)
     if self.n > 0 then
         local draw = KINDS[kind or ""] or DRAW[style.current.key] or DRAW.lisere

@@ -27,6 +27,31 @@ local function surfacesAt(engine, map, x, y)
     return false
 end
 
+-- Cities dug under a mountain: its top covers every street in the terrain
+-- maps, and the client does not call the streets indoors (IsIndoors, Ironforge,
+-- 23.12.2026: landed in the Great Forge, the route ran over the mountain and
+-- through the walls). On these city maps, only the floors inside count.
+local UNDERGROUND = {[1455] = true}
+-- The lowest floor inside at a spot, or in the nearest cells around it when
+-- the spot is a hole in the data. Second value: true if a cell is loading.
+local RINGS = {0, 4, 8, 12, 20, 30, 40} -- yards
+local function streetUnder(engine, map, x, y)
+    local loading = false
+    for _, r in ipairs(RINGS) do
+        for k = 0, r == 0 and 0 or 7 do
+            local a = k * math.pi / 4
+            local n = surfacesAt(engine, map, x + r * math.cos(a), y + r * math.sin(a))
+            if n == nil then loading = true end
+            local z
+            for i = 1, n or 0 do
+                if indoor(surfOut[-i]) and (not z or surfOut[i] < z) then z = surfOut[i] end
+            end
+            if z then return z, loading end
+        end
+    end
+    return nil, loading
+end
+
 -- -> the height of the floor inside to aim at; false for none; nil while the
 -- spot's cell is loading.
 local function floorInside(engine, map, x, y)
@@ -214,36 +239,47 @@ local function newNavigation(engine, getPosition, onRoute, getWalkOptions, forge
     return navigation
 end
 
--- The walks between the stops of a tour, for the world map (the walk to the
--- first stop is the live route's). One search at a time, queued behind the
--- live one. A leg is a straight line until its walk is found, and stays one
--- when it is too long to be walked, or when the terrain gives no walk.
+-- The way between the stops of a tour, for the world map (the walk to the
+-- first stop is the live route's). planPieces(a, b), optional, splits a leg
+-- into pieces {from, to, walk}: the walk to a flight master, the flight... Each
+-- walk is searched, one at a time, queued behind the live one. A piece without
+-- a walk (a flight, too far, none found) keeps no points: only its two ends.
 local TOUR_WALK = 3000
-local function newTour(engine, getWalkOptions, onChange)
+local function newTour(engine, getWalkOptions, onChange, planPieces)
     local tour = {stops = {}, legs = {}}
     local known, pending, pendingLeg = {}, nil, nil
 
     local function height(p)
-        return {map = p.map, x = p.x, y = p.y, z = p.z or floorInside(engine, p.map, p.x, p.y) or nil}
+        local z = p.z
+        if not z and UNDERGROUND[p.uiMapID or 0] then z = streetUnder(engine, p.map, p.x, p.y) end
+        return {map = p.map, x = p.x, y = p.y, z = z or floorInside(engine, p.map, p.x, p.y) or nil}
+    end
+    local function near(a, b)
+        if a.map ~= b.map then return false end
+        local dx, dy = a.x - b.x, a.y - b.y
+        return dx * dx + dy * dy <= TOUR_WALK * TOUR_WALK
     end
     local function search()
         if pending then return end
         for _, leg in ipairs(tour.legs) do
-            if leg.wait then
-                leg.wait = false
-                local completed = false
-                local job = engine.Find(leg.from.map, height(leg.from), height(leg.to), function(points)
-                    completed = true
-                    if pendingLeg == leg then pending, pendingLeg = nil, nil end
-                    if points and #points > 1 then leg.points, leg.straight = points, nil end
-                    if known[leg.key] == leg then
-                        onChange()
-                        search()
+            for _, piece in ipairs(leg.pieces) do
+                if piece.wait then
+                    piece.wait = false
+                    local completed = false
+                    local job = engine.Find(piece.from.map, height(piece.from), height(piece.to), function(points)
+                        completed = true
+                        if pendingLeg == leg then pending, pendingLeg = nil, nil end
+                        if points and #points > 1 then piece.points = points end
+                        if known[leg.key] == leg then
+                            onChange()
+                            search()
+                        end
+                    end, getWalkOptions and getWalkOptions())
+                    if not completed then
+                        pending, pendingLeg = job, leg
+                        return
                     end
-                end, getWalkOptions and getWalkOptions())
-                if not completed then
-                    pending, pendingLeg = job, leg
-                    return
+                    if pending then return end
                 end
             end
         end
@@ -264,13 +300,12 @@ local function newTour(engine, getWalkOptions, onChange)
         local kept, legs = {}, {}
         for i = 2, #stops do
             local a, b = stops[i - 1], stops[i]
-            if a.map == b.map and (a.x ~= b.x or a.y ~= b.y) then
-                local key = ("%d:%.1f:%.1f:%.1f:%.1f"):format(a.map, a.x, a.y, b.x, b.y)
+            if a.map ~= b.map or a.x ~= b.x or a.y ~= b.y then
+                local key = ("%d:%.1f:%.1f:%d:%.1f:%.1f"):format(a.map, a.x, a.y, b.map, b.x, b.y)
                 local leg = known[key] or kept[key]
                 if not leg then
-                    local dx, dy = a.x - b.x, a.y - b.y
-                    leg = {key = key, from = a, to = b, points = {a, b}, straight = true,
-                        wait = dx * dx + dy * dy <= TOUR_WALK * TOUR_WALK}
+                    leg = {key = key, pieces = planPieces and planPieces(a, b) or {{from = a, to = b, walk = true}}}
+                    for _, piece in ipairs(leg.pieces) do piece.wait = piece.walk and near(piece.from, piece.to) or false end
                 end
                 kept[key] = leg
                 legs[#legs + 1] = leg
@@ -392,9 +427,10 @@ local function newFloorFollower(surfacesAt)
     local outside, lastIndoors -- outside: z is a surface outside (no indoor mark)
     local out, areas, candidates, candIndoor, candCount = {}, {}, {}, {}, 0
 
-    function follower:update(map, x, y, indoors)
+    -- city: under a mountain (IsUnderground), always indoors.
+    function follower:update(map, x, y, indoors, city)
         if not (map and x and y) then return end
-        indoors = indoors == true
+        indoors = indoors == true or city == true
         if loaded and lastMap == map and lastX == x and lastY == y and lastIndoors == indoors then return end
         lastIndoors = indoors
         local moved
@@ -452,6 +488,12 @@ local function newFloorFollower(surfacesAt)
             end
         end
         if not z and candCount == 1 then z, outside = candidates[1], not candIndoor[1] end
+        -- Landed on a hole in the data under a mountain: the street beside it.
+        if not z and city and candCount == 0 then
+            local loading
+            z, loading = streetUnder({SurfacesAt = surfacesAt}, map, x, y)
+            if z then outside = false elseif loading then loaded = false end
+        end
     end
 
     -- The floor proved wrong (no walk from it): read it again from scratch.
@@ -477,5 +519,6 @@ if namespace then
     namespace.NewTour = newTour
     namespace.NewWalkProgress = newWalkProgress
     namespace.NewFloorFollower = newFloorFollower
+    namespace.IsUnderground = function(uiMapID) return UNDERGROUND[uiMapID or 0] == true end
 end
 return newNavigation

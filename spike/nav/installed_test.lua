@@ -300,14 +300,23 @@ local newTour=ns.NewTour
 ns.NewTour=function(...) local t=newTour(...) tours[#tours+1]=t return t end
 ns.FocusQuest(nil)
 env.EZpexCharacter.focusQuest=nil
+local first -- the live walk: the tour's own legs are searched meanwhile
+ns.Path.Find=function(mapID,from,to,done,options)
+    return realFind(mapID,from,to,function(points,cost)
+        if points and from.x==px and from.y==py then first=first or points[#points] end
+        done(points,cost)
+    end,options)
+end
 env.SlashCmdList.EZPEX("rendus")
 flush()
 driver.scripts.OnUpdate(driver,1)
 flush()
 driver.scripts.OnUpdate(driver,1)
+ns.Path.Find=realFind
+endpoint=first
 assert(atModera() and contains("EZpex · Rendus"),"the tour starts with Modera")
 local t=assert(tours[1])
-assert(#t.stops==2 and #t.legs==1 and t.legs[1].straight and #t.legs[1].points==2,"Darkshire is too far to be walked: a straight line")
+assert(#t.stops==2 and #t.legs==1 and #t.legs[1].pieces>=1,"one leg to Darkshire")
 assert(places[1]=="1","the first stop is numbered on the map")
 env.EZpexResumeButton.scripts.OnClick(env.EZpexResumeButton,"LeftButton")
 flush()
@@ -325,7 +334,7 @@ flush()
 driver.scripts.OnUpdate(driver,1)
 flush()
 driver.scripts.OnUpdate(driver,1)
-assert(#t.stops==2 and #t.legs==1 and not t.legs[1].straight and #t.legs[1].points>2,"the walk between the two hand-ins")
+assert(#t.stops==2 and #t.legs==1 and #t.legs[1].pieces==1 and #t.legs[1].pieces[1].points>2,"the walk between the two hand-ins")
 assert(#places>=1,"Darkshire's stops are numbered")
 -- Silverpine to Ironforge by Southshore's flight master: the walk to him used
 -- to go round by the lake too. A failed direct walk falls back to it once.
@@ -363,5 +372,45 @@ assert(at(648.9,53) and contains("Suivre le passage"),"no direct walk: the cross
 ns.ToggleTurnIns()
 ns.Path.Find=realFind
 flush()
+-- Ironforge, 23.12.2026 (57.5, 50.9), IsIndoors false: the walk to Prospector
+-- Stormpike stays on the streets (z 502), not on the mountain (z 760). Then
+-- the tour goes on to Milton Sheaf (Stormwind) by the flight master.
+env.IsIndoors=function() return false end
+env.C_Map.GetBestMapForUnit=function() return 1455 end
+bounds=db.liveFrames[1455] or db.frames[1455]
+held[2]={questID=0,title="Milton",level=30,isComplete=true}
+for id,q in pairs(db.quests) do if q[3][1]==1440 then held[2].questID=id break end end
+env.C_QuestLog.IsComplete=function(id) return id==letters or id==held[2].questID end
+env.C_QuestLog.IsOnQuest=env.C_QuestLog.IsComplete
+env.C_QuestLog.GetLogIndexForQuestID=function(id) return id==letters and 1 or id==held[2].questID and 2 end
+local walked
+if ns.TurnInsActive() then ns.ToggleTurnIns() end
+ns.Path.Find=function(mapID,from,to,done,options)
+    return realFind(mapID,from,to,function(points,cost)
+        if points and from.x==px and from.y==py then walked=walked or points end
+        done(points,cost)
+    end,options)
+end
+for _,spot in ipairs({{.575,.509},{.609,.539},{.665,.485}}) do -- a street, then holes in the data
+    px,py=world(.30,.60)
+    driver.scripts.OnUpdate(driver,1)
+    flush()
+    px,py=world(spot[1],spot[2])
+    walked=nil
+    ns.TravelEvent("PLAYER_BIND_CHANGED",nil,env.EZpexCharacter.travel)
+    for _=1,3 do driver.scripts.OnUpdate(driver,1) flush() end
+    walked=nil
+    ns.ToggleTurnIns()
+    assert(ns.TurnInsActive() and #t.stops==2,"two hand-ins from Ironforge")
+    flush()
+    assert(walked,"no walk in Ironforge")
+    for _,p in ipairs(walked) do assert(not p.z or p.z<560,("over Ironforge's mountain at %.0f"):format(p.z or 0)) end
+    local pieces=t.legs[1].pieces
+    assert(#t.legs==1 and #pieces>=3 and pieces[1].points and not pieces[2].walk and pieces[#pieces].points,"walk, flight, walk to Milton")
+    for _,p in ipairs(pieces[1].points) do assert(not p.z or p.z<560,"the tour runs over the mountain") end
+    ns.ToggleTurnIns()
+    flush()
+end
+ns.Path.Find=realFind
 ns.CloseRuntime()
 print("OK: installé, rendu hors seuil de la quête 66, détour sur la carte, reprise, réglages")

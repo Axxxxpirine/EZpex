@@ -400,6 +400,26 @@ end
 assert((landing(false) or 0) > 700, "the mountain is no longer followed outdoors: the test lost its case")
 local street = landing(true)
 assert(street and math.abs(street - 502) <= 3, "indoors, not on Ironforge's streets: " .. tostring(street))
+-- 23.12.2026: landed at the flight master, then stood on a hole in the data.
+-- Around it the street is found, wherever the game first gives a position.
+assert(ns.IsUnderground(1455) and not ns.IsUnderground(1453) and not ns.IsUnderground(nil), "Ironforge only")
+local holes, streets = 0, 0
+for u = 50, 72, 2 do
+    for v = 20, 66, 2 do
+        local p, out = ironforge(u, v), {}
+        local n, inside = surfaces(0, p.x, p.y, out, {}) or 0, false
+        for i = 1, n do inside = inside or math.floor((out[-i] or 0) / 2) % 2 == 1 end
+        if not inside then
+            holes = holes + 1
+            local follower = ns.NewFloorFollower(surfaces)
+            follower:update(0, p.x, p.y, false, true)
+            local z = follower:height()
+            assert(not z or z < 600, ("on the mountain at %d, %d: %s"):format(u, v, tostring(z)))
+            if n == 0 and z then streets = streets + 1 end
+        end
+    end
+end
+assert(holes > 0 and streets > 0, ("no hole in Ironforge's data: %d, %d"):format(holes, streets))
 local forge = ironforge(51.6, 52.4)
 forge.z = street
 local ward = assert(find(forge, ironforge(68.9, 69.6)), "no walk to the Military Ward")
