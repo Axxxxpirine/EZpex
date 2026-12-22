@@ -169,18 +169,24 @@ end
 
 -- Only try a local walk across a single ordinary border. The planner's
 -- nearProbe excludes sealed areas and approach chains. Keep its original
--- legs for fallback.
-local function shortcutLimit(legs, straight)
-    if not straight or not legs or #legs ~= 3 then return end
+-- legs for fallback. The third leg ends at the target, or at the start of a
+-- flight, a boat, etc.
+local function crossesFirst(legs)
+    if not legs or #legs < 3 or (legs[4] and legs[4].kind == "walk") then return false end
     local a, b, c = legs[1], legs[2], legs[3]
     if a.kind ~= "walk" or b.kind ~= "walk" or c.kind ~= "walk"
-        or not a.waypoint or not b.crossing or not b.handmade then return end
+        or not a.waypoint or not b.crossing or not b.handmade then return false end
+    return true
+end
+local function shortcutLimit(legs, straight)
+    if not straight or not crossesFirst(legs) then return end
     -- Compare the measured walk with the planner's walking estimate. At equal
     -- length the walk that heads for the target wins over the detour.
     local via = 0
-    for _, leg in ipairs(legs) do
-        if not leg.yards then return end
-        via = via + leg.yards
+    for i = 1, 3 do
+        local yards = legs[i].yards
+        if not yards then return end
+        via = via + yards
     end
     -- Skip marginal detours. Allow the usual 25% for bends in the terrain.
     if straight * 1.25 < via then return via end
@@ -205,7 +211,7 @@ local function plan(player, target, saved, inn, name, dead, speed)
     -- No distance limit: from Southshore, 1,644 yd from Modera, a 1,500 yd one
     -- sent the player to a lake past her. The measured walk decides (UseCrossing).
     local probe = { reach = huge }
-    local legs = planner.Nav.PlanRoute({
+    local request = {
         nearProbe = probe,
         c = player.map, wx = player.x, wy = player.y, z = player.z,
         map = player.uiMapID or read(C_Map and C_Map.GetBestMapForUnit, "player"),
@@ -215,22 +221,32 @@ local function plan(player, target, saved, inn, name, dead, speed)
         speed = speed, walkOnly = dead, items = items,
         hearth = inn and { c = inn.map, wx = inn.x, wy = inn.y, z = inn.z, map = inn.uiMapID, name = name },
         hearthName = name,
-    })
+    }
+    local legs = planner.Nav.PlanRoute(request)
+    -- Before a flight or a boat, the walk to its start is what may be cut
+    -- short: the probe is about that walk, not about the final target.
+    -- (Silverpine to Ironforge, 23.12.2026: the way to Southshore's flight
+    -- master went round by the lake north of Dalaran.)
+    if legs and legs[4] and crossesFirst(legs) then
+        probe.yards = nil
+        request.target, request.walkOnly, request.hearth = legs[3].to, true, nil
+        if not crossesFirst(planner.Nav.PlanRoute(request)) then probe.yards = nil end
+    end
     return legs, shortcutLimit(legs, probe.yards)
 end
 
 -- The normal asynchronous walker makes the measurement, with the player's
 -- floor and faction. Never show a failed or longer shortcut as the route.
 function ns.UseCrossing(target, walk)
-    if not cached or not cached.limit or not same(target, cached.target) then return false end
+    if not cached or not cached.limit or cached.index ~= 3 then return false end
+    if not same(target, cached.legs[4] and cached.legs[3]._to or cached.target) then return false end
     if walk and not walk.points.coarse and walk.suffix[1] < cached.limit then return false end
-    cached.limit = nil
+    cached.limit, cached.index = nil, 1
     return true
 end
 
 local rides = { boat = true, zeppelin = true, airship = true, tram = true }
 local function step(player, target, journey, now, moving)
-    if journey.limit and player.map == target.map then return target, nil, "walk" end
     local steps = journey.legs
     while steps and steps[journey.index] do
         local leg = steps[journey.index]
@@ -253,9 +269,12 @@ local function step(player, target, journey, now, moving)
                     local place = mapName(to.uiMapID)
                     label = place and ns.L.PASSAGE_TO:format(place) or ns.L.PASSAGE
                 end
-                local nextStep = steps[journey.index + 1]
-                if nextStep and nextStep.kind ~= "walk" and not leg.waypoint then
-                    label = (label or ns.L.CONTINUE) .. " · " .. nextStep.label
+                -- Name the flight, boat... this walk leads to, also past a crossing.
+                for i = journey.index + 1, #steps do
+                    if steps[i].kind ~= "walk" then
+                        label = (label or ns.L.CONTINUE) .. " · " .. steps[i].label
+                        break
+                    end
                 end
                 return to, label, "approach"
             end
@@ -309,7 +328,7 @@ function ns.TravelLeg(player, target, allowHearth, saved)
     local function renew()
         local legs, limit = plan(player, target, saved, inn, name, dead, speed)
         cached = { saved = saved, target = target, inn = inn, name = name, dead = dead, speed = speed,
-            origin = player, since = now, index = 1, legs = legs, limit = limit }
+            origin = player, since = now, index = limit and 3 or 1, legs = legs, limit = limit }
     end
     local changed = not cached or cached.saved ~= saved or not same(cached.target, target)
     if not changed then

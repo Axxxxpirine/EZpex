@@ -327,5 +327,41 @@ flush()
 driver.scripts.OnUpdate(driver,1)
 assert(#t.stops==2 and #t.legs==1 and not t.legs[1].straight and #t.legs[1].points>2,"the walk between the two hand-ins")
 assert(#places>=1,"Darkshire's stops are numbered")
+-- Silverpine to Ironforge by Southshore's flight master: the walk to him used
+-- to go round by the lake too. A failed direct walk falls back to it once.
+env.C_Map.GetBestMapForUnit=function() return 1421 end
+bounds=db.frames[1421]
+px,py=world(.684,.451)
+env.EZpexCharacter.travel.taxi={[6]=true,[2]=true,[14]=true,[7]=true}
+env.EZpexCharacter.focusQuest=nil
+local letters
+for id,q in pairs(db.quests) do if q[3][1]==1356 then letters=id break end end
+held={{questID=letters,title="Le maître des lettres",level=34,isComplete=true}}
+env.C_QuestLog.GetNumQuestLogEntries=function() return #held,#held end
+env.C_QuestLog.GetInfo=function(i) return held[i] end
+env.C_QuestLog.IsComplete=function(id) return id==letters end
+env.C_QuestLog.IsOnQuest=env.C_QuestLog.IsComplete
+env.C_QuestLog.GetLogIndexForQuestID=function(id) return id==letters and 1 end
+ns.TravelEvent("PLAYER_BIND_CHANGED",nil,env.EZpexCharacter.travel)
+ns.RefreshQuestList()
+flush()
+driver.scripts.OnUpdate(driver,4)
+flush()
+local function at(x,y) return endpoint and math.abs(endpoint.x-x)<4 and math.abs(endpoint.y-y)<4 end
+assert(letters and at(-712,-516) and not contains("Suivre le passage"),"straight to Southshore's flight master")
+ns.Path.Find=function(mapID,from,to,done,options)
+    if math.abs(to.x+712)<4 then return done(nil,"offmesh") end
+    return realFind(mapID,from,to,done,options)
+end
+ns.TravelEvent("PLAYER_BIND_CHANGED",nil,env.EZpexCharacter.travel)
+px=px+1
+ns.ToggleTurnIns()
+flush()
+driver.scripts.OnUpdate(driver,4)
+flush()
+assert(at(648.9,53) and contains("Suivre le passage"),"no direct walk: the crossing, as before")
+ns.ToggleTurnIns()
+ns.Path.Find=realFind
+flush()
 ns.CloseRuntime()
 print("OK: installé, rendu hors seuil de la quête 66, détour sur la carte, reprise, réglages")

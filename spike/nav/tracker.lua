@@ -465,6 +465,11 @@ local function render()
         else
             header:SetPoint("TOPLEFT", PAD, -PAD)
         end
+        -- Beside the resume button there may be room for the mode alone.
+        if resume and model.mode then
+            subtitle:SetWidth(0)
+            if subtitle.GetStringWidth and (subtitle:GetStringWidth() or 0) > room then subtitle:SetText(model.mode) end
+        end
         subtitle:SetWidth(room)
         subtitle:Show()
     else
