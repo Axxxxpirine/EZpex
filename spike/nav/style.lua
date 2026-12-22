@@ -253,6 +253,53 @@ function Painter:gatheringDot(x, y, color)
     self:stamp("node", x, y, size, color or GOLD)
 end
 
+-- The rest of the hand-in tour: gold and finer than the live route, with
+-- chevrons for the direction, whatever the theme.
+local TOUR_CASING = {.24, .15, .03, .85}
+local function tour(p, k)
+    local xy = p.xy
+    for i = 0, p.n - 1 do
+        local j = i * 4
+        p:line("core", xy[j + 1], xy[j + 2], xy[j + 3], xy[j + 4], 1.8 * k, GOLD)
+        p:line("casing", xy[j + 1], xy[j + 2], xy[j + 3], xy[j + 4], 3.6 * k, TOUR_CASING)
+    end
+    stampAlong(p, 60 * k, 30 * k, "arrow", 10 * k, GOLD, 1, true)
+end
+
+-- Numbered stop. The frame counters the zoom of the canvas itself, so its
+-- text keeps a real font size at any depth.
+function ns.NewStopLabel(parent)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetSize(18, 18)
+    f:EnableMouse(false)
+    local function disc(sublevel, color)
+        local t = f:CreateTexture(nil, "OVERLAY", nil, sublevel)
+        t:SetTexture(MEDIA .. "disc")
+        t:SetPoint("CENTER")
+        tint(t, color)
+        return t
+    end
+    local border, fill = disc(MARK + 1, GOLD), disc(MARK + 2, DARK)
+    local text = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    text:SetDrawLayer("OVERLAY", 7)
+    text:SetPoint("CENTER")
+    text:SetTextColor(1, 1, 1)
+    local label = {frame = f}
+    function label:place(x, y, caption, scale)
+        scale = scale and scale > 0 and scale or 1
+        local size = #caption > 3 and 32 or #caption > 2 and 26 or 18
+        border:SetSize(size, size)
+        fill:SetSize(size - 3, size - 3)
+        text:SetText(caption)
+        f:SetScale(1 / scale)
+        f:ClearAllPoints()
+        f:SetPoint("CENTER", parent, "TOPLEFT", x * scale, y * scale)
+        f:Show()
+    end
+    function label:hide() f:Hide() end
+    return label
+end
+
 -- Thin turquoise core with an opaque dark casing: readable on parchment,
 -- forests and the dark minimap of caves.
 function DRAW.lisere(p, k) cased(p, k, TURQ, DARK) end
@@ -326,9 +373,11 @@ function DRAW.fondu(p, k)
     end
 end
 
-function Painter:finish(isGathering)
+-- kind: "gathering", "tour", or nil for the quest/GPS route in its theme.
+local KINDS = {gathering = gathering, tour = tour}
+function Painter:finish(kind)
     if self.n > 0 then
-        local draw = isGathering and gathering or DRAW[style.current.key] or DRAW.lisere
+        local draw = KINDS[kind or ""] or DRAW[style.current.key] or DRAW.lisere
         draw(self, self.size.k / (self.scale or 1))
     end
     for _, p in pairs(self.pools) do p:trim() end

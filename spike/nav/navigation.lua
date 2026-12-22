@@ -214,6 +214,81 @@ local function newNavigation(engine, getPosition, onRoute, getWalkOptions, forge
     return navigation
 end
 
+-- The walks between the stops of a tour, for the world map (the walk to the
+-- first stop is the live route's). One search at a time, queued behind the
+-- live one. A leg is a straight line until its walk is found, and stays one
+-- when it is too long to be walked, or when the terrain gives no walk.
+local TOUR_WALK = 3000
+local function newTour(engine, getWalkOptions, onChange)
+    local tour = {stops = {}, legs = {}}
+    local known, pending, pendingLeg = {}, nil, nil
+
+    local function height(p)
+        return {map = p.map, x = p.x, y = p.y, z = p.z or floorInside(engine, p.map, p.x, p.y) or nil}
+    end
+    local function search()
+        if pending then return end
+        for _, leg in ipairs(tour.legs) do
+            if leg.wait then
+                leg.wait = false
+                local completed = false
+                local job = engine.Find(leg.from.map, height(leg.from), height(leg.to), function(points)
+                    completed = true
+                    if pendingLeg == leg then pending, pendingLeg = nil, nil end
+                    if points and #points > 1 then leg.points, leg.straight = points, nil end
+                    if known[leg.key] == leg then
+                        onChange()
+                        search()
+                    end
+                end, getWalkOptions and getWalkOptions())
+                if not completed then
+                    pending, pendingLeg = job, leg
+                    return
+                end
+            end
+        end
+    end
+
+    local function unchanged(stops)
+        if #stops ~= #tour.stops then return false end
+        for i = 1, #stops do
+            local a, b = stops[i], tour.stops[i]
+            if a.map ~= b.map or a.x ~= b.x or a.y ~= b.y then return false end
+        end
+        return true
+    end
+
+    -- stops: points in visiting order. Legs already searched are kept.
+    function tour:set(stops)
+        if unchanged(stops) then return end
+        local kept, legs = {}, {}
+        for i = 2, #stops do
+            local a, b = stops[i - 1], stops[i]
+            if a.map == b.map and (a.x ~= b.x or a.y ~= b.y) then
+                local key = ("%d:%.1f:%.1f:%.1f:%.1f"):format(a.map, a.x, a.y, b.x, b.y)
+                local leg = known[key] or kept[key]
+                if not leg then
+                    local dx, dy = a.x - b.x, a.y - b.y
+                    leg = {key = key, from = a, to = b, points = {a, b}, straight = true,
+                        wait = dx * dx + dy * dy <= TOUR_WALK * TOUR_WALK}
+                end
+                kept[key] = leg
+                legs[#legs + 1] = leg
+            end
+        end
+        known = kept
+        self.stops, self.legs = stops, legs
+        if pending and known[pendingLeg.key] ~= pendingLeg then
+            engine.Cancel(pending)
+            pending, pendingLeg = nil, nil
+        end
+        onChange()
+        search()
+    end
+
+    return tour
+end
+
 -- Track progress on the original terrain path. A player can cut a corner or
 -- miss several vertices between frames, but crossing a later road must not
 -- skip the intervening walk.
@@ -399,6 +474,7 @@ end
 
 if namespace then
     namespace.NewNavigation = newNavigation
+    namespace.NewTour = newTour
     namespace.NewWalkProgress = newWalkProgress
     namespace.NewFloorFollower = newFloorFollower
 end

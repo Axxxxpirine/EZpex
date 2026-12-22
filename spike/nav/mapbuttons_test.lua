@@ -28,6 +28,8 @@ local function frame(kind, name, parent)
         function t:SetPoint() end
         function t:SetTexture(path) self.path = path end
         function t:SetTexCoord(...) self.coords = {...} end
+        function t:SetBlendMode() end
+        function t:SetShown(v) self.shown = v end
         return t
     end
     if parent then parent.children[#parent.children + 1] = f end
@@ -57,6 +59,10 @@ ns.GoToAmmoVendor = function(word) clicked[#clicked + 1] = "ammo" assert(word ==
 ns.GoToClassTrainer = function() clicked[#clicked + 1] = "trainer" end
 ns.GoToPetTrainer = function() clicked[#clicked + 1] = "pet" end
 ns.WeaponAmmo = function() return ammoKind end
+local touring, toHandIn = false, 2
+ns.TurnInsActive = function() return touring end
+ns.CountTurnIns = function() return toHandIn end
+ns.ToggleTurnIns = function() touring = not touring and toHandIn > 0 ns.RefreshMapButtons() end
 GetLocale = function() return "frFR" end
 assert(loadfile("spike/nav/locale.lua"))("EZpex", ns)
 assert(loadfile("spike/nav/mapbuttons.lua"))("EZpex", ns)
@@ -65,7 +71,8 @@ ns.InitMapButtons()
 ns.InitMapButtons() -- a second call creates nothing more
 local holder, ammo, trainer = made.EZpexMapButtons, made.EZpexMapAmmoButton, made.EZpexMapTrainerButton
 local pet, farm = made.EZpexMapPetButton, made.EZpexMapFarmButton
-assert(#WorldMapFrame.children == 5 and #holder.children == 4, "one holder only")
+assert(#WorldMapFrame.children == 5 and #holder.children == 5, "one holder only")
+local turnin = made.EZpexMapTurnInButton
 WorldMapFrame.shown = true
 WorldMapFrame.scripts.OnShow(WorldMapFrame)
 -- 52 px of corner buttons (800 - 748), then the inset, in the holder's 0.8 scale.
@@ -74,6 +81,17 @@ assert(a[1] == "TOPLEFT" and a[2] == container and a[4] == 4 and math.abs(a[5] +
 assert(holder.level > container.level, "above the map's pins")
 assert(ammo.shown and ammo.Icon.path:find("Bullet"), "a hunter with a gun sees the bullet button")
 assert(trainer.Icon.path:find("UI%-Classes%-Circles") and trainer.Icon.coords[2] == .25, "the hunter's class icon")
+assert(turnin.anchor[2] == holder and ammo.anchor[2] == turnin, "the hand-in button on top")
+assert(turnin.Icon.path:find("ActiveQuestIcon") and turnin.Active.shown == false)
+turnin.scripts.OnEnter(turnin)
+assert(tooltip.title == "Rendre toutes les quêtes terminées" and tooltip.line == ns.L.TURNINS_TIP)
+turnin.scripts.OnClick(turnin)
+assert(touring and turnin.Active.shown and tooltip.line == ns.L.TURNINS_STOP, "lit while the tour is on")
+turnin.scripts.OnClick(turnin)
+assert(not touring and not turnin.Active.shown)
+toHandIn = 0
+turnin.scripts.OnEnter(turnin)
+assert(tooltip.line == ns.L.TURNINS_NONE)
 assert(trainer.anchor[2] == ammo, "the trainer button sits under the ammo button")
 assert(pet.shown and pet.anchor[2] == trainer and pet.Icon.path:find("BeastTraining"), "a hunter's pet trainer button")
 assert(farm.anchor[2] == pet and farm.Icon.path:find("Herbalism"))
@@ -91,7 +109,7 @@ assert(tooltip.title == "Maître des familiers le plus proche")
 -- A mage fires no ammunition: the trainer button takes the top place.
 class, ammoKind = "MAGE", 3
 WorldMapFrame.scripts.OnShow(WorldMapFrame)
-assert(not ammo.shown and trainer.anchor[2] == holder and trainer.Icon.coords[1] == .25)
+assert(not ammo.shown and trainer.anchor[2] == turnin and trainer.Icon.coords[1] == .25)
 assert(not pet.shown, "no pet trainer button for a mage")
 assert(farm.anchor[2] == trainer, "gathering is available to every class")
 -- Without the corner's buttons, the holder goes to the corner itself.

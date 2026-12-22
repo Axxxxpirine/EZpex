@@ -720,7 +720,9 @@ end
 -- not (the client caps the tracked quests: past it, the rest cannot be checked).
 -- skipped: {[questID] = true} for the quests the player skipped ("Skip this
 -- quest"); they stay out of the route until resumed, unless focused.
-function ns.JournalPlan(player, gap, below, focus, all, skipped)
+-- turnins: only the hand-ins of the quests ready now, tracked or not, whatever
+-- the focus ("Hand in all completed quests"); skipped quests stay out.
+function ns.JournalPlan(player, gap, below, focus, all, skipped, turnins)
     loadNames()
     local api = C_QuestLog
     if not (api and api.GetNumQuestLogEntries and api.GetInfo) then
@@ -747,7 +749,8 @@ function ns.JournalPlan(player, gap, below, focus, all, skipped)
         end
     end
     local deferred, passed = 0, 0
-    local focused = focus and seen[focus]
+    local focused = not turnins and focus and seen[focus]
+    all = all or turnins
     skipped = type(skipped) == "table" and skipped or {}
     for i = 1, nEntries do
         local entry = entries[i]
@@ -755,6 +758,14 @@ function ns.JournalPlan(player, gap, below, focus, all, skipped)
             if skipped[entry.id] and not (focused and entry.id == focus) then passed = passed + 1
             elseif not questActions(ctx, entry.info, entry.id) then deferred = deferred + 1 end
         end
+    end
+    if turnins then
+        local ready = {}
+        for i = 1, #ctx.steps do
+            if ctx.steps[i].readyToTurnIn then ready[#ready + 1] = ctx.steps[i] end
+        end
+        ctx.steps = ready
+        if #ready == 0 then return {}, L.TURNINS_NONE end
     end
     if #ctx.steps == 0 then
         if deferred > 0 then return {}, L.OUT_OF_RANGE end

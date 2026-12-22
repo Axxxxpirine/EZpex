@@ -140,7 +140,7 @@ local function drawGathering(loop, x, y, radius, facing, w, h)
         distance = distance + length
         ax, ay = bx, by
     end
-    farmPainter:finish(true)
+    farmPainter:finish("gathering")
     if not farmLayer:IsShown() then farmLayer:Show() end
 end
 

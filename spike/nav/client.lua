@@ -151,7 +151,73 @@ local function drawGathering(map, canvas, mapID, api, art, w, h, scale)
         local x, y = project(node)
         dot(x, y, node.color)
     end
-    farmPainter:finish(true)
+    farmPainter:finish("gathering")
+end
+
+-- The hand-in tour: every stop numbered in visiting order, and the walks from
+-- one to the next. The walk to the first stop is the live route.
+local tour, tourChanged
+local tourLayer, tourPainter, tourLabels, tourShown = nil, nil, {}, false
+local tourMap, tourAPI, tourArt, tourW, tourH, tourScale
+local STOP_GAP = 16 -- screen pixels: consecutive stops closer than this share one label
+local function drawTour(map, canvas, mapID, api, art, w, h, scale)
+    local stops = tour and not manual and tour.stops or nil
+    local b = not api and stops and mapBounds(mapID) or nil
+    if not stops or #stops == 0 or w <= 0 or h <= 0 or not (api or b) then
+        if tourShown then tourLayer:Hide() end
+        tourShown = false
+        return
+    end
+    if tourShown and not tourChanged and tourMap == mapID and tourAPI == api and tourArt == art
+        and tourW == w and tourH == h and tourScale == scale then return end
+    if not tourLayer then
+        tourLayer = CreateFrame("Frame", nil, canvas)
+        tourLayer:SetAllPoints(canvas)
+        tourLayer:EnableMouse(false)
+        tourPainter = ns.NewRoutePainter(tourLayer, "TOPLEFT", ns.RouteStyle.map)
+    end
+    tourShown, tourChanged = true, false
+    tourMap, tourAPI, tourArt, tourW, tourH, tourScale = mapID, api, art, w, h, scale
+    tourLayer:SetClipsChildren(not api)
+    tourLayer:SetFrameLevel(mapLevel(map, canvas, art))
+    tourLayer:Show()
+    local function project(point)
+        local u, v
+        if api then u, v = api.CanvasFromWorldPos(point.map, point.x, point.y)
+        elseif point.map == b.map then u, v = (point.y - b.nwY) * b.invDy, (point.x - b.nwX) * b.invDx end
+        if u and v then return u * w, -v * h, api ~= nil or (fraction(u) and fraction(v)) end
+    end
+    tourPainter:begin(scale)
+    for _, leg in ipairs(tour.legs) do
+        local px, py
+        for _, point in ipairs(leg.points) do
+            local x, y = project(point)
+            -- Off a zone map, keep only what can cross it: its frame clips the rest.
+            if px and x and (px ~= x or py ~= y) and (api or (math.max(px, x) >= 0 and math.min(px, x) <= w
+                and math.min(py, y) <= 0 and math.max(py, y) >= -h)) then
+                tourPainter:segment(px, py, x, y)
+            end
+            px, py = x, y
+        end
+    end
+    tourPainter:finish("tour")
+    local used, gap = 0, STOP_GAP / scale
+    local first, last, fx, fy
+    local function flush()
+        if not first then return end
+        used = used + 1
+        tourLabels[used] = tourLabels[used] or ns.NewStopLabel(tourLayer)
+        tourLabels[used]:place(fx, fy, first == last and tostring(first) or first .. "-" .. last, scale)
+        first = nil
+    end
+    for i, stop in ipairs(stops) do
+        local x, y, visible = project(stop)
+        if not visible then flush()
+        elseif first and (x - fx) ^ 2 + (y - fy) ^ 2 < gap * gap then last = i
+        else flush(); first, last, fx, fy = i, i, x, y end
+    end
+    flush()
+    for i = used + 1, #tourLabels do tourLabels[i]:hide() end
 end
 
 local function drawMap()
@@ -165,6 +231,7 @@ local function drawMap()
     local api = stitchedMap()
     local art = api and api.ArtTopLevel()
     drawGathering(map, canvas, mapID, api, art, w, h, scale)
+    drawTour(map, canvas, mapID, api, art, w, h, scale)
     local path = walk and walk.visible and walk or nil
     local nextIndex = path and path.nextIndex
     local head = path and path.head
@@ -239,6 +306,10 @@ local spawnReached
 local retrySpawn
 local dirty, planAge, travelAge, drawAge = true, 0, 0, 0
 local retry = false
+-- "Hand in all completed quests": the route holds only the ready hand-ins.
+-- Not saved. Ends by itself once nothing is left to hand in (turninsEmpty:
+-- plans in a row without one, as the log can read empty for a moment).
+local turnins, turninsEmpty = false, 0
 local searching, replacingDeviation, offPathAge = false, false, 0
 -- Public API: another addon showing the arrow (never saved), last step announced, arrival announced.
 local arrowHost, announcedStep, arrivedStep
@@ -273,7 +344,7 @@ local function updateTracker()
         -- Skipped quests: marked in the list; the step's skip button; resume when all are skipped.
         skipped = db and db.skippedQuests, canSkip = step and step.questID ~= nil or nil,
         allSkipped = not manual and not current and emptyMessage == L.ALL_SKIPPED or nil,
-        mode = manual and L.MODE_GPS or nil,
+        mode = manual and L.MODE_GPS or turnins and L.MODE_TURNINS or nil,
         title = manual and (manual.label or L.GO_MARKED) or (current and current.title) or emptyMessage or L.NO_QUEST_LOG,
         detail = text, nextTitle = nextTitle, note = step and step.note or nil,
         -- Questie-style lines: the quest with its level, then the step under it.
@@ -404,6 +475,20 @@ local function refreshList(pos)
         if not held then db.focusQuest = nil end
     end
 end
+local function setTurnIns(enabled)
+    turnins, turninsEmpty = enabled, 0
+    if not enabled and tour then tour:set({}) end
+    if ns.RefreshMapButtons then ns.RefreshMapButtons() end
+end
+local function refreshTour(steps)
+    if not ns.NewTour then return end
+    tour = tour or ns.NewTour(ns.Path, function()
+        return {profile = read(UnitFactionGroup, "player")}
+    end, function() tourChanged = true end)
+    local stops = {}
+    for _, step in ipairs(steps) do if step.point then stops[#stops + 1] = step.point end end
+    tour:set(stops)
+end
 local function refreshPlan(force, pos)
     if not db then return end
     dirty, planAge = false, 0
@@ -411,17 +496,49 @@ local function refreshPlan(force, pos)
     if pos == nil then pos = playerPosition() end
     refreshList(pos)
     local steps, message
-    steps, message, readyPoints = ns.JournalPlan(pos, db.gap, db.gapBelow, db.focusQuest, db.allQuests, db.skippedQuests)
+    steps, message, readyPoints = ns.JournalPlan(pos, db.gap, db.gapBelow, db.focusQuest, db.allQuests, db.skippedQuests, turnins)
+    if turnins then
+        turninsEmpty = steps and steps[1] and 0 or turninsEmpty + 1
+        if turninsEmpty >= 4 then
+            setTurnIns(false)
+            notice(L.TURNINS_DONE)
+            return refreshPlan(true, pos)
+        end
+        if turninsEmpty > 0 then dirty = true end -- look again shortly
+    end
     current, following, emptyMessage = steps and steps[1], steps and steps[2], message
     refreshTravel(force, pos)
+    if turnins then refreshTour(steps or {}) end -- after the live walk, which searches first
     if db.mobIcons and ns.SetQuestTargets then ns.SetQuestTargets(ns.QuestTargets(db.hiddenIcons)) end
     updateTracker()
     if ns.RefreshOptions then ns.RefreshOptions() end
 end
 
+-- Map button and /ezpex rendus: a tour of every quest ready to hand in,
+-- instead of the usual route. A second click goes back to it.
+function ns.TurnInsActive() return turnins end
+function ns.CountTurnIns()
+    if not db then return 0 end
+    return #ns.JournalPlan(playerPosition(), db.gap, db.gapBelow, nil, true, db.skippedQuests, true)
+end
+function ns.ToggleTurnIns()
+    if not db then return end
+    if turnins and not manual then
+        setTurnIns(false)
+        return refreshPlan(true)
+    end
+    local count = ns.CountTurnIns()
+    if count == 0 then return notice(L.TURNINS_NONE) end
+    manual, db.focusQuest = nil, nil
+    setTurnIns(true)
+    notice(L.TURNINS_ON:format(count))
+    refreshPlan(true)
+end
+
 -- Tracker menu: guide to one quest only, or to all again (id nil or the same).
 function ns.FocusQuest(id)
     db.focusQuest = (id and id ~= db.focusQuest) and id or nil
+    if db.focusQuest and turnins then setTurnIns(false) end
     -- Guiding to a skipped quest takes it back.
     if db.focusQuest and type(db.skippedQuests) == "table" then db.skippedQuests[db.focusQuest] = nil end
     refreshPlan(true)
@@ -524,10 +641,11 @@ function ns.ResumeQuests()
     manual = nil
     refreshPlan(true)
 end
--- "Resume quests" (button, /ezpex reprendre): leave the GPS detour, otherwise
--- take back every skipped quest.
+-- "Resume quests" (button, /ezpex reprendre): leave the GPS detour, then the
+-- hand-in tour, otherwise take back every skipped quest.
 function ns.ResumeAll()
     if manual then return ns.ResumeQuests() end
+    if turnins then return ns.ToggleTurnIns() end
     if db and type(db.skippedQuests) == "table" and next(db.skippedQuests) then
         db.skippedQuests = nil
         notice(L.UNSKIPPED_ALL)
@@ -764,6 +882,7 @@ local function command(input)
     local verb, rest = cmd:match("^(%S*)%s*(.-)$")
     -- French and English words work on every client.
     if cmd == "reprendre" or cmd == "resume" then ns.ResumeAll()
+    elseif cmd == "rendus" or cmd == "rendu" or cmd == "rendre" or cmd == "turnins" or cmd == "turnin" then ns.ToggleTurnIns()
     elseif cmd == "passer" or cmd == "skip" then ns.SkipQuest()
     elseif cmd == "fleche" or cmd == "flèche" or cmd == "arrow" then ns.SetArrow(not db.arrow)
     elseif verb == "farm" or verb == "recolte" or verb == "récolte" then

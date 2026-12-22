@@ -227,6 +227,23 @@ assert(not contains("Suivre le passage"),"stale passage caption on the direct wa
 driver.scripts.OnUpdate(driver,4)
 flush()
 assert(atModera(),"travel refresh lost the walk to Modera")
+-- Hillsbrad: beyond 1,500 yd in a straight line, the walk used to end at the
+-- lake or at the Silverpine pass (Southshore 50.3,56.7, then north and east).
+env.C_Map.GetBestMapForUnit=function() return 1424 end
+for _,start in ipairs({{-809.6,-542.9},{-750,-543},{-825,-700},{-900,-300},{0,-700}}) do
+    px,py=start[1],start[2]
+    ns.TravelEvent("PLAYER_BIND_CHANGED",nil,env.EZpexCharacter.travel)
+    ns.FocusQuest(nil)
+    ns.FocusQuest(92432)
+    flush()
+    driver.scripts.OnUpdate(driver,4)
+    flush()
+    assert(atModera() and not contains("Suivre le passage"),
+        ("Hillsbrad %.0f,%.0f: the walk must reach Modera"):format(px,py))
+end
+ns.FocusQuest(nil)
+env.C_Map.GetBestMapForUnit=function() return 1416 end
+px,py=world(.391,.938)
 -- When the terrain rules out the shortcut, use the original crossing once.
 local realFind=ns.Path.Find
 for _,failure in ipairs({"offmesh","long"}) do
@@ -249,5 +266,66 @@ for _,failure in ipairs({"offmesh","long"}) do
         and contains("Suivre le passage"),"lost the crossing after a "..failure.." shortcut")
 end
 ns.Path.Find=realFind
+
+-- The hand-in tour on real terrain, from Southshore:
+-- the ready quests only, one numbered stop each, walks between them.
+local mapID=1416 -- Alterac's map shows Modera, past the edge of Hillsbrad's
+env.C_Map.GetWorldPosFromMapPos=function(id,pos)
+    local f=db.frames[id]
+    local u,v=pos:GetXY()
+    return f[1],vector(f[2]+(f[3]-f[2])*v,f[4]+(f[5]-f[4])*u)
+end
+env.C_Map.GetBestMapForUnit=function() return 1424 end
+methods.GetMapID=function() return mapID end
+local done={[92432]=true,[93]=true,[56]=true}
+held={{questID=92432,title="Une requête alarmante",level=33,isComplete=true},{questID=555,title="Bisque",level=31},
+    {questID=93,title="Gâteaux",level=20,isComplete=true}}
+env.C_QuestLog.GetNumQuestLogEntries=function() return #held,#held end
+env.C_QuestLog.GetInfo=function(i) return held[i] end
+env.C_QuestLog.IsComplete=function(id) return done[id]==true end
+env.C_QuestLog.IsOnQuest=function() return true end
+env.C_QuestLog.GetLogIndexForQuestID=function(id) for i,q in ipairs(held) do if q.questID==id then return i end end end
+px,py=-809.6,-542.9
+map.shown=true
+local segments,places=0,{}
+local newLabel,newPainter=ns.NewStopLabel,ns.NewRoutePainter
+ns.NewStopLabel=function(parent)
+    local label=newLabel(parent)
+    local place=label.place
+    function label:place(x,y,caption,scale) places[#places+1]=caption place(self,x,y,caption,scale) end
+    return label
+end
+local tours={}
+local newTour=ns.NewTour
+ns.NewTour=function(...) local t=newTour(...) tours[#tours+1]=t return t end
+ns.FocusQuest(nil)
+env.EZpexCharacter.focusQuest=nil
+env.SlashCmdList.EZPEX("rendus")
+flush()
+driver.scripts.OnUpdate(driver,1)
+flush()
+driver.scripts.OnUpdate(driver,1)
+assert(atModera() and contains("EZpex · Rendus"),"the tour starts with Modera")
+local t=assert(tours[1])
+assert(#t.stops==2 and #t.legs==1 and t.legs[1].straight and #t.legs[1].points==2,"Darkshire is too far to be walked: a straight line")
+assert(places[1]=="1","the first stop is numbered on the map")
+env.EZpexResumeButton.scripts.OnClick(env.EZpexResumeButton,"LeftButton")
+flush()
+assert(not contains("EZpex · Rendus") and #t.stops==0,"the button leaves the tour")
+-- Darkshire: Grual then Daltry, joined by a real walk.
+held={{questID=93,title="Gâteaux",level=20,isComplete=true},{questID=66,title="La légende de Stalvan",level=28,isComplete=true}}
+done={[93]=true,[66]=true}
+mapID=1431
+bounds=db.frames[1431]
+env.C_Map.GetBestMapForUnit=function() return 1431 end
+px,py=world(.76,.45)
+places={}
+env.SlashCmdList.EZPEX("rendus")
+flush()
+driver.scripts.OnUpdate(driver,1)
+flush()
+driver.scripts.OnUpdate(driver,1)
+assert(#t.stops==2 and #t.legs==1 and not t.legs[1].straight and #t.legs[1].points>2,"the walk between the two hand-ins")
+assert(#places>=1,"Darkshire's stops are numbered")
 ns.CloseRuntime()
 print("OK: installé, rendu hors seuil de la quête 66, détour sur la carte, reprise, réglages")

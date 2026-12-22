@@ -295,7 +295,7 @@ local function buildRows(model, s)
     local function add(kind, text, x, r, g, b, part, quest, zone)
         list[#list + 1] = {kind = kind, text = text, x = x, r = r, g = g, b = b, part = part, quest = quest, zone = zone}
     end
-    local gps = model.mode == L.MODE_GPS
+    local gps = model.mode ~= nil -- a GPS point or the hand-in tour
     local quests, held = visibleQuests(model, s)
     -- EZpex's step: where the route goes now; alone when the log is empty.
     if s.showStep or gps or held == 0 then
@@ -375,7 +375,7 @@ local function render()
     tracker:SetWidth(width)
     setFont(subtitle, s.fontHeader, s.sizeHeader, s.outline)
 
-    local gps = model.mode == L.MODE_GPS
+    local gps = model.mode ~= nil
     local resume = gps or model.allSkipped == true
     local list, info = buildRows(model, s)
     resumeButton:SetShown(resume)

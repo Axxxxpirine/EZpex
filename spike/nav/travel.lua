@@ -169,18 +169,18 @@ end
 
 -- Only try a local walk across a single ordinary border. The planner's
 -- nearProbe excludes sealed areas and approach chains. Keep its original
--- legs for fallback, including the arrival radii of both crossing ends.
+-- legs for fallback.
 local function shortcutLimit(legs, straight)
     if not straight or not legs or #legs ~= 3 then return end
     local a, b, c = legs[1], legs[2], legs[3]
     if a.kind ~= "walk" or b.kind ~= "walk" or c.kind ~= "walk"
         or not a.waypoint or not b.crossing or not b.handmade then return end
-    -- Compare the measured walk with the planner's walking estimate, allowing
-    -- for cutting both corners at each waypoint's arrival radius.
+    -- Compare the measured walk with the planner's walking estimate. At equal
+    -- length the walk that heads for the target wins over the detour.
     local via = 0
     for _, leg in ipairs(legs) do
         if not leg.yards then return end
-        via = via + leg.yards - 2 * (leg.radius or 0)
+        via = via + leg.yards
     end
     -- Skip marginal detours. Allow the usual 25% for bends in the terrain.
     if straight * 1.25 < via then return via end
@@ -202,7 +202,9 @@ local function plan(player, target, saved, inn, name, dead, speed)
         local item = portals[i].item
         if item and itemCount(item) > 0 then items[item] = true end
     end
-    local probe = { reach = 1500 }
+    -- No distance limit: from Southshore, 1,644 yd from Modera, a 1,500 yd one
+    -- sent the player to a lake past her. The measured walk decides (UseCrossing).
+    local probe = { reach = huge }
     local legs = planner.Nav.PlanRoute({
         nearProbe = probe,
         c = player.map, wx = player.x, wy = player.y, z = player.z,

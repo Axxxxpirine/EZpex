@@ -429,6 +429,11 @@ local modera
 for _, step in ipairs(route) do if step.questID == 92432 then modera = step end end
 assert(modera and modera.title == "Rendre à Image de l'archimage Modera", "Modera's name in French: " .. tostring(modera and modera.title))
 print(("Austrivage, niveau 31 : %s à %.0f yd, puis %s"):format(first.title, yards, modera.title))
+-- The hand-in tour: only the ready quest, whatever the focus; a skipped one stays out.
+local tourStops = ns.JournalPlan(southshore, 2, nil, 555, false, nil, true)
+assert(#tourStops == 1 and tourStops[1].questID == 92432 and tourStops[1].kind == "turnin", "only the ready hand-ins")
+local none, reason = ns.JournalPlan(southshore, 2, nil, nil, false, {[92432] = true}, true)
+assert(#none == 0 and reason == ns.L.TURNINS_NONE, "a skipped quest stays out of the tour")
 objects[555], objects[92432], ready[92432] = nil, nil, nil
 rows = {}
 level = 22

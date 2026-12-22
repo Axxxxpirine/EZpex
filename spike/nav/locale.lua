@@ -900,6 +900,94 @@ for code, strings in pairs(skipTexts) do
     for key, text in pairs(strings) do T[code][key] = text end
 end
 
+-- The tour of the quests to hand in (client.lua, mapbuttons.lua, tracker.lua).
+local turnInTexts = {
+enUS = {
+    MODE_TURNINS = "Hand-ins",
+    TURNINS_TITLE = "Hand in all completed quests",
+    TURNINS_TIP = "Click to draw the route to every hand-in",
+    TURNINS_STOP = "Click to go back to the usual route",
+    TURNINS_ON = "Quests to hand in: %d. The stops are numbered on the world map.",
+    TURNINS_NONE = "No completed quest to hand in for now.",
+    TURNINS_DONE = "Everything is handed in, back to the usual route.",
+},
+frFR = {
+    MODE_TURNINS = "Rendus",
+    TURNINS_TITLE = "Rendre toutes les quêtes terminées",
+    TURNINS_TIP = "Cliquer pour tracer la route vers tous les rendus",
+    TURNINS_STOP = "Cliquer pour revenir au trajet normal",
+    TURNINS_ON = "Quêtes à rendre : %d. Les arrêts sont numérotés sur la carte du monde.",
+    TURNINS_NONE = "Aucune quête terminée à rendre pour l'instant.",
+    TURNINS_DONE = "Tout est rendu, retour au trajet normal.",
+},
+deDE = {
+    MODE_TURNINS = "Abgaben",
+    TURNINS_TITLE = "Alle abgeschlossenen Quests abgeben",
+    TURNINS_TIP = "Klicken, um die Route zu allen Abgaben zu zeichnen",
+    TURNINS_STOP = "Klicken, um zur normalen Route zurückzukehren",
+    TURNINS_ON = "Abzugebende Quests: %d. Die Stopps sind auf der Weltkarte nummeriert.",
+    TURNINS_NONE = "Derzeit keine abgeschlossene Quest abzugeben.",
+    TURNINS_DONE = "Alles abgegeben, zurück zur normalen Route.",
+},
+esES = {
+    MODE_TURNINS = "Entregas",
+    TURNINS_TITLE = "Entregar todas las misiones completadas",
+    TURNINS_TIP = "Haz clic para trazar la ruta a todas las entregas",
+    TURNINS_STOP = "Haz clic para volver a la ruta normal",
+    TURNINS_ON = "Misiones por entregar: %d. Las paradas están numeradas en el mapa del mundo.",
+    TURNINS_NONE = "No hay misiones completadas que entregar por ahora.",
+    TURNINS_DONE = "Todo entregado, de vuelta a la ruta normal.",
+},
+ptBR = {
+    MODE_TURNINS = "Entregas",
+    TURNINS_TITLE = "Entregar todas as missões concluídas",
+    TURNINS_TIP = "Clique para traçar a rota até todas as entregas",
+    TURNINS_STOP = "Clique para voltar à rota normal",
+    TURNINS_ON = "Missões a entregar: %d. As paradas estão numeradas no mapa-múndi.",
+    TURNINS_NONE = "Nenhuma missão concluída para entregar no momento.",
+    TURNINS_DONE = "Tudo entregue, de volta à rota normal.",
+},
+ruRU = {
+    MODE_TURNINS = "Сдача",
+    TURNINS_TITLE = "Сдать все выполненные задания",
+    TURNINS_TIP = "Щелкните, чтобы проложить маршрут ко всем местам сдачи",
+    TURNINS_STOP = "Щелкните, чтобы вернуться к обычному маршруту",
+    TURNINS_ON = "Заданий к сдаче: %d. Остановки пронумерованы на карте мира.",
+    TURNINS_NONE = "Сейчас нет выполненных заданий для сдачи.",
+    TURNINS_DONE = "Все сдано, возврат к обычному маршруту.",
+},
+koKR = {
+    MODE_TURNINS = "완료 보고",
+    TURNINS_TITLE = "완료한 모든 퀘스트 보고",
+    TURNINS_TIP = "클릭하면 모든 완료 지점까지의 경로를 표시합니다",
+    TURNINS_STOP = "클릭하면 일반 경로로 돌아갑니다",
+    TURNINS_ON = "보고할 퀘스트: %d개. 세계 지도에 순서가 표시됩니다.",
+    TURNINS_NONE = "지금은 보고할 완료 퀘스트가 없습니다.",
+    TURNINS_DONE = "모두 보고했습니다. 일반 경로로 돌아갑니다.",
+},
+zhCN = {
+    MODE_TURNINS = "交任务",
+    TURNINS_TITLE = "交付所有已完成的任务",
+    TURNINS_TIP = "点击绘制前往所有交任务地点的路线",
+    TURNINS_STOP = "点击返回常规路线",
+    TURNINS_ON = "待交任务：%d。各站点已在世界地图上编号。",
+    TURNINS_NONE = "目前没有可交的已完成任务。",
+    TURNINS_DONE = "任务已全部交付，返回常规路线。",
+},
+zhTW = {
+    MODE_TURNINS = "交任務",
+    TURNINS_TITLE = "交付所有已完成的任務",
+    TURNINS_TIP = "點擊繪製前往所有交任務地點的路線",
+    TURNINS_STOP = "點擊返回一般路線",
+    TURNINS_ON = "待交任務：%d。各站點已在世界地圖上編號。",
+    TURNINS_NONE = "目前沒有可交的已完成任務。",
+    TURNINS_DONE = "任務已全部交付，返回一般路線。",
+},
+}
+for code, strings in pairs(turnInTexts) do
+    for key, text in pairs(strings) do T[code][key] = text end
+end
+
 local locale = GetLocale and GetLocale() or "enUS"
 if locale == "enGB" then locale = "enUS" end
 if not T[locale] then locale = "enUS" end

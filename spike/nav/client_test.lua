@@ -177,6 +177,43 @@ ns.SkipQuest(5)
 ns.FocusQuest(5)
 assert(not ns.IsQuestSkipped(5) and EZpexCharacter.focusQuest==5,"guiding to a skipped quest takes it back")
 ns.FocusQuest(nil)
+-- "Hand in all completed quests": only the ready hand-ins, until none is left.
+local toHandIn, askedAll, askedFocus = {delivery, entry("Rendre à la tour", b)}, nil, nil
+ns.JournalPlan=function(pos,gap,below,focus,all,skipped,turnins)
+    askedFocus=focus
+    if turnins then askedAll=all return toHandIn,#toHandIn==0 and ns.L.TURNINS_NONE or nil end
+    return {entry("Aller chasser",a)}
+end
+print=function(text) said=text end
+ns.FocusQuest(5)
+SlashCmdList.EZPEX("rendus")
+assert(said:find("Quêtes à rendre : 2",1,true),said)
+assert(ns.TurnInsActive() and state.hud.mode=="Rendus" and state.hud.title=="Rendre au village"
+    and state.hud.nextTitle=="Rendre à la tour" and EZpexCharacter.focusQuest==nil,"the tour replaces the usual route")
+assert(handlers.click(WorldMapFrame,"LeftButton") and state.hud.mode=="GPS")
+ns.ResumeAll()
+assert(state.hud.mode=="Rendus","a GPS detour comes back to the tour")
+ns.ResumeAll()
+assert(not ns.TurnInsActive() and state.hud.mode==nil and state.hud.title=="Aller chasser","the resume button leaves the tour")
+ns.ToggleTurnIns()
+ns.FocusQuest(5)
+assert(not ns.TurnInsActive() and askedFocus==5,"guiding to one quest leaves the tour")
+ns.FocusQuest(nil)
+ns.ToggleTurnIns()
+local full=toHandIn
+toHandIn={}
+scripts.OnEvent(nil,"QUEST_TURNED_IN")
+scripts.OnUpdate(nil,1)
+toHandIn=full
+scripts.OnUpdate(nil,1)
+assert(ns.TurnInsActive() and state.hud.title=="Rendre au village","a log empty for a moment keeps the tour")
+toHandIn={}
+scripts.OnEvent(nil,"QUEST_TURNED_IN")
+for _=1,4 do scripts.OnUpdate(nil,1) end
+assert(not ns.TurnInsActive() and said:find("Tout est rendu",1,true) and state.hud.title=="Aller chasser","the tour ends by itself")
+ns.ToggleTurnIns()
+assert(not ns.TurnInsActive() and said:find("Aucune quête terminée",1,true),"nothing to hand in")
+print=realPrint
 -- All five spots fail. Keep trying while moving, without repeating a full
 -- search (including the start without height) every twelve yards.
 local hunt = entry("Gardiens", a)

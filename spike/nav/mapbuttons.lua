@@ -2,6 +2,7 @@
 -- vendor, the nearest class trainer and, for hunters, the nearest pet trainer
 -- become the GPS goal (ns.GoToAmmoVendor, ns.GoToClassTrainer,
 -- ns.GoToPetTrainer in client.lua). The herb button toggles a separate loop.
+-- The question mark, on top, toggles the tour of the quests to hand in.
 local _, ns = ...
 local L = ns.L
 local unpack = unpack or table.unpack
@@ -16,7 +17,7 @@ local CLASS_CIRCLES = "Interface\\TargetingFrame\\UI-Classes-Circles"
 local TRAINER_FALLBACK = "Interface\\Icons\\INV_Misc_Book_11"
 local PET_ICON = "Interface\\Icons\\Ability_Hunter_BeastTraining"
 
-local holder, ammo, trainer, pet, farm
+local holder, turnin, ammo, trainer, pet, farm
 
 -- Elwynn routes, in the 1002 x 668 coordinate grid of the original map.
 -- Both leave Goldshire to the north and share the western and southern legs.
@@ -211,6 +212,19 @@ local function farmClick(self, mouse)
     end)
 end
 
+-- The gold question mark lights up while the hand-in tour is on.
+local function refreshTurnIn()
+    if turnin then turnin.Active:SetShown(ns.TurnInsActive()) end
+end
+ns.RefreshMapButtons = refreshTurnIn
+local function turnInTip(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(L.TURNINS_TITLE)
+    if ns.TurnInsActive() then GameTooltip:AddLine(L.TURNINS_STOP, .55, 1, .6)
+    else GameTooltip:AddLine(ns.CountTurnIns() == 0 and L.TURNINS_NONE or L.TURNINS_TIP, .85, .77, .55) end
+    GameTooltip:Show()
+end
+
 local function public(value)
     if issecretvalue and issecretvalue(value) then return nil end
     return value
@@ -292,12 +306,9 @@ local function refresh()
     local pixels = holder.GetEffectiveScale and holder:GetEffectiveScale() or SCALE
     holder:SetPoint("TOPLEFT", container, "TOPLEFT", INSET, -(cornerBottom(map, container) / pixels + INSET))
     holder:SetFrameLevel(container:GetFrameLevel() + 30)
+    refreshTurnIn()
     trainer:ClearAllPoints()
-    if ammo:IsShown() then
-        trainer:SetPoint("TOPLEFT", ammo, "BOTTOMLEFT", 0, -GAP)
-    else
-        trainer:SetPoint("TOPLEFT", holder, "TOPLEFT")
-    end
+    trainer:SetPoint("TOPLEFT", ammo:IsShown() and ammo or turnin, "BOTTOMLEFT", 0, -GAP)
     pet:ClearAllPoints()
     pet:SetPoint("TOPLEFT", trainer, "BOTTOMLEFT", 0, -GAP)
     farm:ClearAllPoints()
@@ -308,10 +319,23 @@ function ns.InitMapButtons()
     local map = WorldMapFrame
     if holder or not (map and map.ScrollContainer and map.HookScript) then return end
     holder = CreateFrame("Frame", "EZpexMapButtons", map)
-    holder:SetSize(SIZE, 4 * SIZE + 3 * GAP)
+    holder:SetSize(SIZE, 5 * SIZE + 4 * GAP)
     holder:SetScale(SCALE)
+    turnin = button("EZpexMapTurnInButton", L.TURNINS_TITLE, function(self)
+        ns.ToggleTurnIns()
+        turnInTip(self)
+    end)
+    turnin:SetPoint("TOPLEFT", holder, "TOPLEFT")
+    turnin.Icon:SetTexture("Interface\\GossipFrame\\ActiveQuestIcon")
+    turnin:SetScript("OnEnter", turnInTip)
+    local active = turnin:CreateTexture(nil, "OVERLAY")
+    active:SetSize(SIZE, SIZE)
+    active:SetPoint("CENTER")
+    active:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+    active:SetBlendMode("ADD")
+    turnin.Active = active
     ammo = button("EZpexMapAmmoButton", L.MAP_AMMO, function() ns.GoToAmmoVendor() end)
-    ammo:SetPoint("TOPLEFT", holder, "TOPLEFT")
+    ammo:SetPoint("TOPLEFT", turnin, "BOTTOMLEFT", 0, -GAP)
     trainer = button("EZpexMapTrainerButton", L.MAP_TRAINER, function() ns.GoToClassTrainer() end)
     pet = button("EZpexMapPetButton", L.MAP_PET, function() ns.GoToPetTrainer() end)
     pet.Icon:SetTexture(PET_ICON)
